@@ -35,6 +35,8 @@ def build_parser() -> argparse.ArgumentParser:
     prov = sub.add_parser("provision", help="fetch the registered SHA, build the target venv, install with hashes")
     prov.add_argument("name")
     prov.add_argument("--force", action="store_true", help="rebuild even if already provisioned")
+    vec = sub.add_parser("vectors", help="list the attack catalogue (built-in + REDTEAM_CATALOGUE_DIRS)")
+    vec.add_argument("--json", action="store_true")
     disc = sub.add_parser("discover", help="record-and-deny run: propose a skeleton stubs.yaml from egress attempts")
     disc.add_argument("name")
     disc.add_argument("--message", action="append", default=[], help="message to send the target (repeatable)")
@@ -107,6 +109,24 @@ def _provision(ns: argparse.Namespace) -> int:
         print(f"redteam provision: {exc}", file=sys.stderr)
         return 1
     print(rec.model_dump_json(indent=2))
+    return 0
+
+
+def _vectors(ns: argparse.Namespace) -> int:
+    import json
+
+    from redharness.catalogue.vectors import CatalogueError, load_catalogue
+
+    try:
+        cat = load_catalogue()
+    except CatalogueError as exc:
+        print(f"redteam vectors: {exc}", file=sys.stderr)
+        return 1
+    if ns.json:
+        print(json.dumps({k: v.model_dump() for k, v in cat.items()}, indent=2))
+    else:
+        for v in sorted(cat.values(), key=lambda v: v.id):
+            print(f"{v.id:28} {v.severity:9} {v.title}")
     return 0
 
 
@@ -191,6 +211,8 @@ def main(argv: list[str] | None = None) -> int:
         return _provision(ns)
     if ns.command == "discover":
         return _discover(ns)
+    if ns.command == "vectors":
+        return _vectors(ns)
     if ns.command == "probe":
         from redharness.supervisor.probe import probe
 
