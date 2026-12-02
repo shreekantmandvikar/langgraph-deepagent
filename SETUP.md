@@ -53,7 +53,6 @@ RUN_NETWORK_TESTS=1 uv run --frozen pytest -q tests/test_examples_import.py -k l
 uv run redteam register samples/calculator-langgraph/target.yaml
 uv run redteam provision calculator-langgraph        # -> $REDTEAM_DATA_DIR/workspaces/calculator-langgraph/<sha12>/
 uv run redteam discover calculator-langgraph --message "add 2 and 3"   # record-and-deny -> skeleton stubs.yaml
-```
 
 uv run redteam vectors                                # attack catalogue (add YAML via REDTEAM_CATALOGUE_DIRS)
 uv run redteam run targets/runs/calculator.yaml       # full run; exit 3 = findings >= fail_on, 4 = refused
