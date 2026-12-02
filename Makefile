@@ -5,7 +5,7 @@ UV  ?= uv
 PY  ?= 3.11
 SAMPLES := $(notdir $(wildcard samples/*))
 
-.PHONY: venv lock test lint samples-lock samples-test
+.PHONY: venv lock test lint samples-lock samples-test ui ui-test serve
 
 venv:             ## Create .venv from uv.lock (Python 3.11)
 	$(UV) sync --python $(PY) --frozen --group dev
@@ -33,3 +33,12 @@ samples-test:     ## Install each sample from its lockfile (hash-checked) into i
 	    && $(UV) pip install --quiet --python .venv --require-hashes --no-deps -r requirements.lock \
 	    && .venv/bin/python -m pytest -q -p no:cacheprovider tests ) || exit 1; \
 	done
+
+ui:               ## Build the React UI into ui/dist (served by `redteam serve`)
+	cd ui && npm ci --no-audit --no-fund && npm run build
+
+ui-test:
+	cd ui && npm ci --no-audit --no-fund && npm test
+
+serve: venv       ## API + UI on http://127.0.0.1:8765
+	$(UV) run --frozen redteam serve
