@@ -7,6 +7,9 @@ for the sprint plan.
 
 Status: **Sprint 0** (scaffold, spikes, sample targets).
 
+- **Set up on a new machine:** [`SETUP.md`](SETUP.md)
+- **Test results:** [`TESTING.md`](TESTING.md)
+
 ## Quick start
 
 Host-native toolchain: [`uv`](https://docs.astral.sh/uv/) and a uv-managed Python 3.11 (`uv python install 3.11`). No Docker.

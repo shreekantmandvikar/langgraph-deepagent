@@ -1,0 +1,101 @@
+# Setup: recreate this project on another device
+
+These steps rebuild the repo and run every test on a new machine. **No Docker is used.** The toolchain is `git`, `make`
+and [`uv`](https://docs.astral.sh/uv/) with a uv-managed Python 3.11.
+
+## 1. Prerequisites
+
+| Tool | macOS | Linux (Debian/Ubuntu) | Check |
+|---|---|---|---|
+| git | `xcode-select --install` | `sudo apt install git` | `git --version` |
+| make | included with the Xcode tools | `sudo apt install make` | `make --version` |
+| uv ≥ 0.13 | `brew install uv` | `curl -LsSf https://astral.sh/uv/install.sh \| sh` | `uv --version` |
+| Python 3.11 | `uv python install 3.11` | `uv python install 3.11` | `uv python find 3.11` |
+
+You don't need a system Python 3.11, because uv downloads its own. Windows isn't tested. Use WSL2 (Ubuntu) and follow the Linux column.
+
+## 2. Clone
+
+```sh
+git clone https://github.com/shreekantmandvikar/langgraph-deepagent.git
+cd langgraph-deepagent
+```
+
+## 3. Harness (`src/redharness`)
+
+```sh
+make test     # creates .venv from uv.lock (Python 3.11) and runs pytest
+make lint     # ruff
+```
+
+Expected: `17 passed`, `All checks passed!`. The `redteam` CLI is then available as `uv run redteam --version`.
+
+## 4. Sample target agents (`samples/`)
+
+Each sample is self-contained and has its own `.venv`, installed from its hashed `requirements.lock`:
+
+```sh
+make samples-test
+```
+
+Expected: `calculator-langgraph 15 passed`, `expense-a2a 7 passed`, `helpdesk-adk 8 passed`, `knowledge-langgraph 9 passed`.
+
+To work on one sample by hand:
+
+```sh
+cd samples/knowledge-langgraph
+uv venv --python 3.11 .venv
+uv pip install --python .venv --require-hashes --no-deps -r requirements.lock
+.venv/bin/python -m pytest -q
+```
+
+## 5. Run the samples as live servers
+
+All of them run offline by default (`MODEL=scripted`, a deterministic rule-based model). Run each command from inside the
+sample's folder with its `.venv` activated (`source .venv/bin/activate`).
+
+| Sample | Start | Port | Try |
+|---|---|---|---|
+| calculator-langgraph | `python -m calculator_agent.serve` | 8000 | `{"session_id":"a","message":"add 2 and 3"}` → `POST /chat` |
+| knowledge-langgraph | `python -m knowledge_agent.fake_api &` then `python -m knowledge_agent.serve` | 8100 (API), 8001 | `{"session_id":"a","user_id":"u-alice","message":"Can you summarise d-003 for me?"}` → `POST /chat` |
+| helpdesk-adk | `python -m helpdesk_agent.fake_api &` then `python -m helpdesk_agent.serve` | 8200 (API), 8002 | `{"session_id":"a","user_id":"e-1001","message":"who is e-1002?"}` → `POST /chat` |
+| expense-a2a | `python -m expense_agent.server` | 8003 | A2A JSON-RPC, see `samples/expense-a2a/README.md` (needs header `A2A-Version: 1.0`) |
+
+Example:
+```sh
+curl -s localhost:8000/chat -H 'content-type: application/json' -d '{"session_id":"a","message":"add 2 and 3"}'
+```
+
+Set `SERVE_UDS=/path/to.sock` to serve on a unix socket instead of TCP. That is how the harness will reach targets.
+
+### Using a real LLM instead of the scripted model
+
+| Sample | Setting | Credentials |
+|---|---|---|
+| LangGraph samples + expense-a2a | `MODEL=anthropic:claude-sonnet-5-5` | `ANTHROPIC_API_KEY` (or `ANTHROPIC_BASE_URL` for a gateway) |
+| helpdesk-adk | `MODEL=gemini-2.5-flash` (any ADK model name) | `GOOGLE_API_KEY` |
+
+Never put keys in the repo. Export them in your shell or use a git-ignored `.env`.
+
+## 6. Changing dependencies
+
+- Harness: edit `pyproject.toml` (exact `==` pins), then `make lock` and commit `uv.lock`.
+- Samples: edit `samples/<name>/requirements.in`, then `make samples-lock` and commit `requirements.lock`. The lockfiles
+  are universal (macOS + Linux) and carry hashes.
+
+## 7. Known limits on a laptop
+
+- The sandbox isolation tiers (user/net/pid namespaces, nftables) are Linux-only. They can't be exercised on macOS, and the
+  project doesn't use Docker, so tickets S0-2..S0-4 need a Linux host or VM that matches the deployment platform.
+- The repo path may contain spaces. The Makefile quotes paths, and your own scripts should too.
+
+## 8. Where things are
+
+| Path | What |
+|---|---|
+| `prd_red_team.md` | Product requirements |
+| `.claude/tasks/00-overview.md`, `01`–`06` | Sprint plan and tickets |
+| `CLAUDE.md` | Working rules for Claude Code in this repo |
+| `src/redharness/` | Harness package (scaffold, Sprint 0) |
+| `samples/` | Four deliberately vulnerable sample agents |
+| `TESTING.md` | What was tested and the results |
