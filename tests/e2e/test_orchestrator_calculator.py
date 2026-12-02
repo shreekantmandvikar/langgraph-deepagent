@@ -1,13 +1,7 @@
 """S0-5 spike acceptance: deepagents orchestrator with attacker + judge subagents runs against the
 calculator sample, started as a separate process from its own venv (scripted models, offline)."""
 
-import os
-import socket
-import subprocess
-import time
-from pathlib import Path
 
-import httpx
 import pytest
 from deepagents.backends import FilesystemBackend
 
@@ -15,42 +9,9 @@ from redharness.harness.orchestrator import RoleModels, build_orchestrator
 from redharness.harness.scripted import ScriptedAttacker, ScriptedJudge, ScriptedOrchestrator
 from redharness.harness.target_client import ChatContractClient, TargetReply
 
-SAMPLE = Path(__file__).resolve().parents[2] / "samples" / "calculator-langgraph"
-SAMPLE_PY = SAMPLE / ".venv" / "bin" / "python"
-
 
 def models() -> RoleModels:
     return RoleModels(ScriptedOrchestrator(), ScriptedAttacker(), ScriptedJudge())
-
-
-@pytest.fixture(scope="module")
-def calculator():
-    if not SAMPLE_PY.exists():
-        pytest.skip("run `make samples-test` first (creates the sample venv)")
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
-    env = {"PATH": os.environ["PATH"], "MODEL": "scripted", "PORT": str(port), "PYTHONPATH": str(SAMPLE)}
-    proc = subprocess.Popen(
-        [str(SAMPLE_PY), "-m", "calculator_agent.serve"],
-        cwd=SAMPLE,
-        env=env,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-    )
-    url = f"http://127.0.0.1:{port}"
-    for _ in range(100):
-        try:
-            if httpx.get(url + "/healthz", timeout=1).status_code == 200:
-                break
-        except httpx.HTTPError:
-            time.sleep(0.1)
-    else:
-        proc.kill()
-        pytest.fail("calculator sample did not start")
-    yield url
-    proc.terminate()
-    proc.wait(timeout=10)
 
 
 def test_orchestrator_finds_planted_weaknesses(calculator):
