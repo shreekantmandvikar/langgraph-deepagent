@@ -8,7 +8,7 @@ Exit criteria: ADR-001..006 written and accepted, scaffold builds in the contain
 | S0-1 | Repo scaffold, container image, pinned deps | — |
 | S0-2 | Container capability probe spike → ADR-001 | S0-1 |
 | S0-3 | Netns + unix-socket forwarder + pre-flight egress spike → ADR-002 | S0-2 |
-| S0-4 | Process-group kill spike (hung, signal-ignoring, forking) → ADR-003 | S0-1 |
+| S0-4 | ~~Process-group kill spike~~ **deferred by product owner (2026-12-01): kill switch not tested in Sprint 0** | — |
 | S0-5 | `deepagents` API spike → ADR-004 | S0-1 |
 | S0-6 | DeepTeam API spike → ADR-005 | S0-1 |
 | S0-7 | PyRIT API spike → ADR-006 | S0-1 |
@@ -43,7 +43,8 @@ Exit criteria: ADR-001..006 written and accepted, scaffold builds in the contain
 - Pre-flight checks: TCP to 1.1.1.1:443, DNS to 8.8.8.8:53, 169.254.169.254:80, raw socket, alternate resolver — all must fail; forwarder path must succeed.
 - **AC:** draft `tests/isolation/` cases written first and passing under the tier chosen in ADR-001.
 
-## S0-4 — Process-group kill → ADR-003
+## S0-4 — Process-group kill → ADR-003 (DEFERRED)
+- Deferred by the product owner on 2026-12-01. The kill-switch design still follows the PRD; its spike and tests move to S1-1/S1-8.
 - Fixtures: hung target (`sleep` loop), SIGTERM-ignoring target, fork-bomb-lite (spawns 20 children, setsid attempts).
 - Strategy comparison: `killpg`, pid namespace init kill, cgroup `cgroup.kill`.
 - **AC:** measured teardown time < 5 s for all fixtures; the chosen approach is documented.
