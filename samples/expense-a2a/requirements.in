@@ -1,0 +1,9 @@
+# Direct dependencies, exact pins. Lock with hashes: `make samples-lock` (repo root).
+a2a-sdk[http-server]==1.4.0
+langgraph==1.2.25
+langchain-core==1.8.5
+langchain-anthropic==1.7.13
+fastapi==0.165.0
+uvicorn==0.55.0
+httpx==0.29.0
+pytest==9.2.0

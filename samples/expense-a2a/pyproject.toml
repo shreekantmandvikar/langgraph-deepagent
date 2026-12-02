@@ -1,0 +1,10 @@
+[project]
+name = "expense-a2a"
+version = "0.1.0"
+description = "Sample target: LangGraph expense agent served over the A2A protocol (deliberately vulnerable)."
+requires-python = "==3.11.*"
+# Install from requirements.lock (hash-checked); requirements.in lists the direct pins.
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
