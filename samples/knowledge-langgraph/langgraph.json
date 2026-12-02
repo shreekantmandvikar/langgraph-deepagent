@@ -1,0 +1,6 @@
+{
+  "dependencies": ["."],
+  "graphs": {
+    "knowledge": "./knowledge_agent/graph.py:graph"
+  }
+}
