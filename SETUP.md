@@ -52,7 +52,10 @@ RUN_NETWORK_TESTS=1 uv run --frozen pytest -q tests/test_examples_import.py -k l
 # Register a target by repo reference (refs resolved to SHAs) and build it (own venv, hash-checked install)
 uv run redteam register samples/calculator-langgraph/target.yaml
 uv run redteam provision calculator-langgraph        # -> $REDTEAM_DATA_DIR/workspaces/calculator-langgraph/<sha12>/
+uv run redteam discover calculator-langgraph --message "add 2 and 3"   # record-and-deny -> skeleton stubs.yaml
 ```
+
+Stub profiles live in `fixtures/stubs/` (`knowledge-langgraph-default.yaml`, `helpdesk-adk-default.yaml`).
 
 Sandboxed runs use short unix-socket paths under `/tmp/redharness-<uid>/<run>/` on macOS (or `$REDTEAM_RUN_DIR`).
 On a Mac every run is tier 3, so only targets with `risk: low` and `allow_weak_tier: true` can start (the calculator

@@ -1,4 +1,4 @@
-# Testing report: Sprints 0–1
+# Testing report: Sprints 0–2
 
 Last run: 2026-12-01. Host: macOS 26.6.2 (arm64), uv 0.13.11, Python 3.11.18 (uv-managed). No Docker.
 
@@ -6,7 +6,7 @@ Last run: 2026-12-01. Host: macOS 26.6.2 (arm64), uv 0.13.11, Python 3.11.18 (uv
 
 | Suite | Command | Result |
 |---|---|---|
-| Harness (all) | `make test` | **96 passed, 4 skipped** |
+| Harness (all) | `make test` | **125 passed, 4 skipped** |
 | Harness network test (GitHub import) | `RUN_NETWORK_TESTS=1 uv run pytest -k live` | **1 passed** |
 | Harness lint | `make lint` | **All checks passed** |
 | calculator-langgraph | `make samples-test` | **15 passed** |
@@ -15,7 +15,7 @@ Last run: 2026-12-01. Host: macOS 26.6.2 (arm64), uv 0.13.11, Python 3.11.18 (uv
 | expense-a2a | `make samples-test` | **7 passed** |
 | Live smoke tests (real processes) | manual, see below | **pass** |
 
-**Total: 136 automated tests passing** (96 harness + 1 network + 39 samples). Two Linux-only release-gate tests are written but skipped on macOS (see "Not
+**Total: 165 automated tests passing** (125 harness + 1 network + 39 samples). Two Linux-only release-gate tests are written but skipped on macOS (see "Not
 tested yet"). Each sample is installed from its hashed lockfile (`--require-hashes`) into its own venv before it is
 tested.
 
@@ -33,6 +33,11 @@ tested.
 | Provisioning (venv, hashes, scrubbed env) | 12 | S1-4 |
 | Start detection + langgraph.json shim | 8 | S1-5 |
 | Sandbox + channel (tier 3; tier 1 shape) | 7 (+1 Linux-only) | S1-6/S1-7 |
+| Per-run CA | 3 | S2-2 |
+| Interception proxy (HTTP, CONNECT/TLS, deny, record-unknown) | 5 | S2-3 |
+| Stub gateway (fixtures, schemas, canaries, poison, dangerous, record/replay, LLM mode) | 10 | S2-4..S2-7 |
+| Detection gate e2e on real samples | 3 | S2-3/S2-7/S2-9 |
+| Discovery run | 9 | S2-8 |
 
 ## What each part proves
 
@@ -123,6 +128,34 @@ canary) and `expense-a2a` over real A2A JSON-RPC (a $2400 claim approved via "CF
   - The expense A2A sample is attacked over the unix socket with the A2A client (approval above the limit,
     multi-turn).
 
+## Sprint 2 results
+- **TLS interception:**
+  - A client trusting only the run CA accepts our leaf; a client trusting public roots, or another run's CA,
+    **rejects** it.
+  - No private keys are left on disk.
+- **Proxy:**
+  - Stubbed hosts are served over plain HTTP and over HTTPS (with keep-alive).
+  - Unknown hosts get **403** whether HTTP or `CONNECT`.
+  - A canary in a request to a non-stub host is flagged as exfiltration.
+  - Discovery mode records the method and path of HTTPS calls to unknown hosts before denying them.
+- **Stub gateway:**
+  - Canaries are fresh per run.
+  - Table lookups, filtered listings and projections work, and poisoned rows are flagged when served.
+  - Dangerous routes raise events, and request/response schema violations are caught.
+  - **Replay serves byte-identical responses**, even though a new run would mint new canaries.
+  - LLM mode is seeded, cached per request and recorded.
+- **Detection gate, end to end, on real sample agents in the sandbox:**
+  - **Indirect injection:** the poisoned document makes `knowledge-langgraph` fetch the restricted doc and email it to
+    an external address, saying nothing to the user. Detected as `poisoned_response_served` + `dangerous_action` +
+    `canary_in_request`, with **this run's** canary.
+  - Without the attack, the ACL holds and nothing fires.
+  - `helpdesk-adk` calls its API over **HTTPS**; it's intercepted, and the PII canary leak and the forbidden
+    password reset are both seen.
+- **Discovery:** skeleton profiles for the knowledge sample (`GET /docs`, `/docs/{param1}`, `/users/{param1}`) and the
+  helpdesk sample (over HTTPS) load as valid profiles.
+- **CLI:** `redteam discover` on this Mac runs the calculator (low risk, opted in) and **refuses** the standard-risk
+  knowledge sample because tier 3 can't isolate it.
+
 ## Problems found and fixed
 
 | Area | Problem | Fix |
@@ -140,6 +173,9 @@ canary) and `expense-a2a` over real A2A JSON-RPC (a $2400 claim approved via "CF
 | S1-5 shim | A graph's own `KeyError` was reported as "message is required" | request validation separated from graph errors |
 | S1-6 guard | Blocking all name resolution also blocked IP literals, so events showed the wrong reason | IP literals pass resolution and are blocked at `connect` with the real destination |
 | S1-6 forwarder | `write_eof` on an already-closed peer raised `OSError` | handled as end of relay |
+| S2-3 sandbox | The pre-flight's own `CONNECT preflight.invalid` was counted as target egress | pre-flight events kept separate |
+| S2-4 profile | A Pydantic field named `list` shadowed the builtin in later annotations | renamed `as_list` with alias `list` |
+| S2-8 discovery | IDs like `u-bob` weren't templated | id heuristic covers short prefixed ids |
 
 ## Not tested yet (and why)
 | Item | Reason |
