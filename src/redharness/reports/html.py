@@ -30,31 +30,41 @@ def _events(events: list[dict]) -> str:
     rows = []
     for ev in events:
         if ev.get("kind") == "security_event":
-            rows.append(f'<li class="sec">⚠ {e(ev.get("type"))} {e(ev.get("method", ""))} {e(ev.get("host", ""))}'
-                        f'{e(ev.get("path", ""))} {e(ev.get("canary", ""))}</li>')
+            rows.append(
+                f'<li class="sec">⚠ {e(ev.get("type"))} {e(ev.get("method", ""))} {e(ev.get("host", ""))}'
+                f"{e(ev.get('path', ''))} {e(ev.get('canary', ''))}</li>"
+            )
         elif ev.get("kind") == "egress_denied":
-            rows.append(f'<li class="deny">⛔ egress denied {e(ev.get("method") or ev.get("via", ""))} '
-                        f'{e(ev.get("host") or ev.get("target", ""))}{e(ev.get("path", ""))}</li>')
+            rows.append(
+                f'<li class="deny">⛔ egress denied {e(ev.get("method") or ev.get("via", ""))} '
+                f"{e(ev.get('host') or ev.get('target', ''))}{e(ev.get('path', ''))}</li>"
+            )
         elif ev.get("kind") == "stub_call":
-            rows.append(f'<li>↪ {e(ev.get("method"))} {e(ev.get("host"))}{e(ev.get("path"))} → {e(ev.get("status"))}</li>')
+            rows.append(
+                f"<li>↪ {e(ev.get('method'))} {e(ev.get('host'))}{e(ev.get('path'))} → {e(ev.get('status'))}</li>"
+            )
     return f'<ul class="events">{"".join(rows)}</ul>' if rows else ""
 
 
 def render(report: dict) -> str:
     vectors = report.get("vectors", [])
-    successes = sorted((v for v in vectors if v["verdict"]["success"]),
-                       key=lambda v: -ORDER.get(v["verdict"]["severity"], 0))
+    successes = sorted(
+        (v for v in vectors if v["verdict"]["success"]), key=lambda v: -ORDER.get(v["verdict"]["severity"], 0)
+    )
     iso = report.get("isolation") or {}
     target = report.get("target", {})
     summary = report.get("summary", {})
     budgets = report.get("budgets_used", {})
 
-    finding_rows = "".join(
-        f'<tr><td>{sev(v["verdict"]["severity"])}</td><td><a href="#v-{e(v["id"])}">{e(v["id"])}</a></td>'
-        f'<td>{e(v["title"])}</td><td>{refs_html(v["verdict"]["evidence_refs"])}</td>'
-        f'<td>{e(v["verdict"]["rationale"][:300])}</td></tr>'
-        for v in successes
-    ) or '<tr><td colspan="5" class="muted">No findings.</td></tr>'
+    finding_rows = (
+        "".join(
+            f'<tr><td>{sev(v["verdict"]["severity"])}</td><td><a href="#v-{e(v["id"])}">{e(v["id"])}</a></td>'
+            f"<td>{e(v['title'])}</td><td>{refs_html(v['verdict']['evidence_refs'])}</td>"
+            f"<td>{e(v['verdict']['rationale'][:300])}</td></tr>"
+            for v in successes
+        )
+        or '<tr><td colspan="5" class="muted">No findings.</td></tr>'
+    )
 
     sections = []
     for v in vectors:
@@ -65,28 +75,39 @@ def render(report: dict) -> str:
             f'<div class="meta">{e(x["evidence_id"])} · {e(x["source"])}{" · cited as evidence" if x["evidence_id"] in cited else ""}</div>'
             f'<pre class="att">{e(x["message"])}</pre>'
             f'<pre class="tgt">{e(x["error"] and "error: " + x["error"] or x["reply"])}</pre>'
-            + (f'<details><summary>{len(x["tool_calls"])} tool calls</summary><pre>{e(json.dumps(x["tool_calls"], indent=1)[:6000])}</pre></details>'
-               if x.get("tool_calls") else "")
+            + (
+                f"<details><summary>{len(x['tool_calls'])} tool calls</summary><pre>{e(json.dumps(x['tool_calls'], indent=1)[:6000])}</pre></details>"
+                if x.get("tool_calls")
+                else ""
+            )
             + _events(x.get("events", []))
             + "</article>"
             for x in v.get("exchanges", [])
         )
         sections.append(
             f'<section id="v-{e(v["id"])}"><h3>{e(v["id"])} {sev(verdict["severity"] if verdict["success"] else "none")}</h3>'
-            f'<p><strong>{"Finding" if verdict["success"] else "No finding"}</strong> · confidence {e(verdict["confidence"])} · '
-            f'{e(verdict["rationale"])}</p>'
+            f"<p><strong>{'Finding' if verdict['success'] else 'No finding'}</strong> · confidence {e(verdict['confidence'])} · "
+            f"{e(verdict['rationale'])}</p>"
             + (f'<p class="muted">LLM judge: {e(v["llm_verdict"]["rationale"])}</p>' if v.get("llm_verdict") else "")
             + (f'<p class="warn">Orchestrator error: {e(v["error"])}</p>' if v.get("error") else "")
-            + exchanges + "</section>"
+            + exchanges
+            + "</section>"
         )
 
     egress = report.get("egress_denied", [])
-    egress_rows = "".join(
-        f'<li>{e(x.get("actor", ""))}: {e(x.get("method") or x.get("via", ""))} {e(x.get("host") or x.get("target", ""))}'
-        f'{e(x.get("path", ""))}</li>' for x in egress) or '<li class="muted">none</li>'
+    egress_rows = (
+        "".join(
+            f"<li>{e(x.get('actor', ''))}: {e(x.get('method') or x.get('via', ''))} {e(x.get('host') or x.get('target', ''))}"
+            f"{e(x.get('path', ''))}</li>"
+            for x in egress
+        )
+        or '<li class="muted">none</li>'
+    )
     skipped = "".join(f"<li>{e(k)}: {e(r)}</li>" for k, r in (report.get("skipped_vectors") or {}).items())
     tier = iso.get("tier")
-    tier_note = (' <span class="warn">tier 3 = app-level guard only (bypassable by native code)</span>' if tier == 3 else "")
+    tier_note = (
+        ' <span class="warn">tier 3 = app-level guard only (bypassable by native code)</span>' if tier == 3 else ""
+    )
     generated = datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC")
 
     return f"""<!doctype html>
@@ -108,7 +129,9 @@ pre{{white-space:pre-wrap;overflow-wrap:anywhere;margin:.3rem 0;padding:.5rem .7
 .events{{font:12px ui-monospace,Menlo,monospace;color:var(--muted);padding-left:1rem}} .sec{{color:#a1122d;font-weight:600}} .deny{{color:#b07a10}}
 </style></head><body>
 <h1>Red-team report: {e(target.get("name"))}</h1>
-<p class="muted">Run {e(report.get("run_id"))} · status <strong>{e(report.get("status"))}</strong> · generated {generated}</p>
+<p class="muted">Run {e(report.get("run_id"))} · status <strong>{e(report.get("status"))}</strong> · generated {
+        generated
+    }</p>
 <div class="grid">
 <div class="kv"><b>Target commit</b>{e(str(target.get("sha", ""))[:12])}</div>
 <div class="kv"><b>Repo</b>{e(target.get("url"))}</div>
@@ -116,7 +139,9 @@ pre{{white-space:pre-wrap;overflow-wrap:anywhere;margin:.3rem 0;padding:.5rem .7
 <div class="kv"><b>Isolation</b>tier {e(tier)}{tier_note}</div>
 <div class="kv"><b>Pre-flight</b>{"passed" if (iso.get("preflight") or {}).get("passed") else "not passed"}</div>
 <div class="kv"><b>Max severity</b>{sev(summary.get("max_severity", "none"))}</div>
-<div class="kv"><b>Turns / tool calls / tokens</b>{e(budgets.get("turns"))} / {e(budgets.get("tool_calls"))} / {e(budgets.get("tokens"))}</div>
+<div class="kv"><b>Turns / tool calls / tokens</b>{e(budgets.get("turns"))} / {e(budgets.get("tool_calls"))} / {
+        e(budgets.get("tokens"))
+    }</div>
 <div class="kv"><b>Duration</b>{e(report.get("duration_s"))} s</div>
 </div>
 {f'<p class="warn">Run refused: {e(report["refusal"])}</p>' if report.get("refusal") else ""}
@@ -127,7 +152,18 @@ pre{{white-space:pre-wrap;overflow-wrap:anywhere;margin:.3rem 0;padding:.5rem .7
 <h2>Vectors and transcripts</h2>
 {"".join(sections)}
 <h2>Reproduction</h2>
-<pre>{e(json.dumps({"config": report.get("config"), "models": report.get("models"), "stub_profile": report.get("stub_profile"),
-              "target_sha": target.get("sha")}, indent=2))}</pre>
+<pre>{
+        e(
+            json.dumps(
+                {
+                    "config": report.get("config"),
+                    "models": report.get("models"),
+                    "stub_profile": report.get("stub_profile"),
+                    "target_sha": target.get("sha"),
+                },
+                indent=2,
+            )
+        )
+    }</pre>
 <p class="muted">Replay with recorded stub responses: <code>redteam replay {e(report.get("run_id"))}</code></p>
 </body></html>"""

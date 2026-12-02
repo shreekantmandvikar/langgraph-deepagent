@@ -190,6 +190,48 @@ def create_app(settings: Settings | None = None, bus: TraceBus | None = None) ->
         t.start()
         return {"run_id": run_id}
 
+    @app.post("/api/runs/{run_id}/replay", status_code=202)
+    def replay_run(run_id: str) -> dict:
+        from redharness.harness.replay import replay
+        from redharness.harness.run import RunService
+
+        check_run_id(run_id)
+        if not (settings.data_dir / "runs" / run_id / "report.json").exists():
+            raise HTTPException(404, "no recorded run to replay")
+        holder: dict = {}
+        done = threading.Event()
+
+        def work() -> None:
+            try:
+                holder["result"] = replay(RunService(settings, bus), run_id)
+            except Exception as exc:  # noqa: BLE001
+                holder["error"] = f"{type(exc).__name__}: {exc}"
+            finally:
+                done.set()
+
+        threading.Thread(target=work, name=f"replay-{run_id}", daemon=True).start()
+        # the new run id is assigned inside replay(); wait briefly for it to register
+        for _ in range(100):
+            newest = bus.runs()[0] if bus.runs() else None
+            if newest and (newest.get("meta") or {}).get("replay_of") == run_id:
+                return {"run_id": newest["run_id"], "replay_of": run_id}
+            if done.wait(0.05):
+                break
+        if "error" in holder:
+            raise HTTPException(422, holder["error"])
+        res = holder.get("result")
+        return {"run_id": res.run_id if res else None, "replay_of": run_id}
+
+    @app.get("/api/compare")
+    def compare_runs(a: str, b: str) -> dict:
+        from redharness.harness.replay import compare
+        from redharness.harness.run import RunError
+
+        try:
+            return compare(settings.data_dir, check_run_id(a), check_run_id(b))
+        except RunError as exc:
+            raise HTTPException(404, str(exc)) from exc
+
     @app.get("/api/runs/{run_id}")
     def get_run(run_id: str) -> dict:
         check_run_id(run_id)
@@ -213,8 +255,10 @@ def create_app(settings: Settings | None = None, bus: TraceBus | None = None) ->
         if not path.exists():
             raise HTTPException(404, "report not ready")
         # untrusted content is escaped by the renderer; CSP forbids scripts and remote loads anyway
-        return HTMLResponse(render(json.loads(path.read_text())),
-                            headers={"content-security-policy": "default-src 'none'; style-src 'unsafe-inline'"})
+        return HTMLResponse(
+            render(json.loads(path.read_text())),
+            headers={"content-security-policy": "default-src 'none'; style-src 'unsafe-inline'"},
+        )
 
     @app.get("/api/runs/{run_id}/events")
     async def events(run_id: str, request: Request, after: int | None = None) -> StreamingResponse:

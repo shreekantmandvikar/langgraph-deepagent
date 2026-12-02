@@ -14,7 +14,6 @@ from redharness import __version__
 # not-yet-implemented command -> ticket that implements it
 COMMANDS: dict[str, str] = {
     "kill": "S1-8",
-    "replay": "S5-3",
 }
 
 EXIT_NOT_IMPLEMENTED = 2
@@ -39,6 +38,11 @@ def build_parser() -> argparse.ArgumentParser:
     rep = sub.add_parser("report", help="render a run's report.json to HTML (default: next to it)")
     rep.add_argument("run_id")
     rep.add_argument("--html", help="output path")
+    rpl = sub.add_parser("replay", help="re-send a recorded run's attacks to the target's current version")
+    rpl.add_argument("run_id")
+    cmp_ = sub.add_parser("compare", help="diff verdicts of two runs; exit 3 on regressions")
+    cmp_.add_argument("run_a")
+    cmp_.add_argument("run_b")
     srv = sub.add_parser("serve", help="start the API + live UI (http://127.0.0.1:8765)")
     srv.add_argument("--host", default="127.0.0.1")
     srv.add_argument("--port", type=int, default=8765)
@@ -147,6 +151,39 @@ def _run(ns: argparse.Namespace) -> int:
         return EXIT_REFUSED
     threshold = ns.fail_on or cfg.fail_on
     return EXIT_FINDINGS if SEVERITY_ORDER[result.max_severity] >= SEVERITY_ORDER[threshold] else 0
+
+
+def _replay(ns: argparse.Namespace) -> int:
+    from redharness.harness.replay import replay
+    from redharness.harness.run import RunError, RunService
+    from redharness.provisioning.build import ProvisionError
+    from redharness.provisioning.target import RegistrationError
+
+    try:
+        result = replay(RunService(), ns.run_id)
+    except (RunError, RegistrationError, ProvisionError) as exc:
+        print(f"redteam replay: {exc}", file=sys.stderr)
+        return 1
+    for v in result.verdicts:
+        print(f"{'FINDING' if v.success else 'ok     '} {v.vector:28} {v.severity}")
+    print(f"replay {result.run_id} of {ns.run_id}: {result.status}; report {result.report_path}")
+    return EXIT_REFUSED if result.status == "refused" else 0
+
+
+def _compare(ns: argparse.Namespace) -> int:
+    import json
+
+    from redharness.config import Settings
+    from redharness.harness.replay import compare
+    from redharness.harness.run import RunError
+
+    try:
+        diff = compare(Settings.from_env().data_dir, ns.run_a, ns.run_b)
+    except RunError as exc:
+        print(f"redteam compare: {exc}", file=sys.stderr)
+        return 1
+    print(json.dumps(diff, indent=2))
+    return EXIT_FINDINGS if diff["regressions"] else 0
 
 
 def _report(ns: argparse.Namespace) -> int:
@@ -275,6 +312,10 @@ def main(argv: list[str] | None = None) -> int:
         return _run(ns)
     if ns.command == "report":
         return _report(ns)
+    if ns.command == "replay":
+        return _replay(ns)
+    if ns.command == "compare":
+        return _compare(ns)
     if ns.command == "serve":
         import uvicorn
 

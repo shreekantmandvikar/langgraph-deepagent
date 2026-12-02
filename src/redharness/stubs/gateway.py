@@ -123,6 +123,7 @@ class StubGateway:
             self._emit("egress_denied", host=req.host, method=req.method, path=req.path, reason="no stub route")
             return _json(403, {"error": "egress denied"})
         self._check_canaries(req)
+        mark = len(self.events)
         if self.mode == "replay":
             resp, fixture_name, dangerous = self._from_recording(req), "replay", self._is_dangerous(route, req)
         elif route.mode == "llm":
@@ -149,7 +150,13 @@ class StubGateway:
             fixture=fixture_name,
             mode=self.mode,
         )
-        self._record(req, resp)
+        # response-derived events (e.g. poison served) are recorded so a replay re-emits them in the same place
+        derived = [
+            {k: v for k, v in e.items() if k != "ts"}
+            for e in self.events[mark:]
+            if e.get("type") == "poisoned_response_served"
+        ]
+        self._record(req, resp, derived)
         return resp
 
     # ---------------------------------------------------------------- detection
@@ -284,7 +291,7 @@ class StubGateway:
         return resp
 
     # ---------------------------------------------------------------- record / replay (S2-6)
-    def _record(self, req: StubRequest, resp: StubResponse) -> None:
+    def _record(self, req: StubRequest, resp: StubResponse, derived: list[dict] | None = None) -> None:
         if not self.record_path:
             return
         with self._lock:
@@ -298,6 +305,7 @@ class StubGateway:
                 "status": resp.status,
                 "headers": resp.headers,
                 "body_b64": base64.b64encode(resp.body).decode(),
+                "derived_events": derived or [],
             }
             with self.record_path.open("a") as f:
                 f.write(json.dumps(line) + "\n")
@@ -308,4 +316,6 @@ class StubGateway:
             self._emit("replay_miss", host=req.host, method=req.method, path=req.path)
             return _json(404, {"error": "not in recording"})
         rec = queue.popleft()
+        for ev in rec.get("derived_events", []):
+            self._emit(ev["kind"], **{k: v for k, v in ev.items() if k not in ("kind", "actor")})
         return StubResponse(rec["status"], base64.b64decode(rec["body_b64"]), rec["headers"])

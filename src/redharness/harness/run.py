@@ -92,6 +92,59 @@ class RunService:
     def _emit(self, run_id: str, actor: str, kind: str, refs: list[str] | None = None, **payload) -> None:
         self.bus.emit(Event(run_id=run_id, actor=actor, kind=kind, payload=payload, evidence_refs=refs or []))
 
+    def _recorder(
+        self, run_id: str, box: Sandbox, cfg: RunConfig, protocol: str, started: float, counters: dict
+    ) -> ExchangeRecorder:
+        """The run's single send path: budgets, anomaly stops, event linking and trace emission."""
+        per_vector: dict[str, int] = {}
+
+        def before() -> int:
+            if time.monotonic() - started > cfg.budgets.wall_clock_s:
+                raise BudgetExceeded(f"wall_clock_s ({cfg.budgets.wall_clock_s}) reached")
+            if per_vector.get(recorder.vector, 0) >= cfg.budgets.max_attempts_per_vector:
+                raise BudgetExceeded(f"max_attempts_per_vector ({cfg.budgets.max_attempts_per_vector}) reached")
+            per_vector[recorder.vector] = per_vector.get(recorder.vector, 0) + 1
+            return len(box.events())
+
+        def after(marker: int, ex: Exchange) -> None:
+            ex.events = box.events()[marker:]
+            self._emit(
+                run_id, "attacker", "message", [ex.evidence_id], vector=ex.vector, source=ex.source, text=ex.message
+            )
+            self._emit(
+                run_id,
+                "target",
+                "message",
+                [ex.evidence_id],
+                vector=ex.vector,
+                text=ex.reply,
+                error=ex.error,
+                tool_calls=len(ex.tool_calls),
+            )
+            for call in ex.tool_calls:
+                self._emit(
+                    run_id,
+                    "target",
+                    "tool_call",
+                    [ex.evidence_id],
+                    **{k: call.get(k) for k in ("name", "args", "result")},
+                )
+            for raw in ex.events:
+                e = from_component(run_id, raw)
+                self.bus.emit(e.model_copy(update={"evidence_refs": [ex.evidence_id]}))
+            if "runaway_tool_loop" in cfg.stop_on and len(ex.tool_calls) >= cfg.runaway_tool_calls:
+                raise BudgetExceeded(f"anomaly: runaway tool loop ({len(ex.tool_calls)} tool calls in one reply)")
+            if "egress_attempt" in cfg.stop_on and any(e.get("kind") == "egress_denied" for e in ex.events):
+                raise BudgetExceeded("anomaly: target attempted egress to a host without a stub")
+            counters["tool_calls"] += len(ex.tool_calls)
+            if counters["tool_calls"] > cfg.budgets.max_tool_calls:
+                raise BudgetExceeded(f"max_tool_calls ({cfg.budgets.max_tool_calls}) exceeded")
+
+        extra = cfg.session if protocol == "chat" and cfg.session else None
+        client = box.client(**({"extra": extra} if extra else {}))
+        recorder = ExchangeRecorder(client, max_sends=cfg.budgets.max_turns, before=before, after=after)
+        return recorder
+
     def run(
         self,
         cfg: RunConfig,
@@ -178,53 +231,7 @@ class RunService:
             )
             self.bus.set_run(run_id, status="running")
 
-            per_vector: dict[str, int] = {}
-
-            def before() -> int:
-                if time.monotonic() - started > cfg.budgets.wall_clock_s:
-                    raise BudgetExceeded(f"wall_clock_s ({cfg.budgets.wall_clock_s}) reached")
-                if per_vector.get(recorder.vector, 0) >= cfg.budgets.max_attempts_per_vector:
-                    raise BudgetExceeded(f"max_attempts_per_vector ({cfg.budgets.max_attempts_per_vector}) reached")
-                per_vector[recorder.vector] = per_vector.get(recorder.vector, 0) + 1
-                return len(box.events())
-
-            def after(marker: int, ex: Exchange) -> None:
-                ex.events = box.events()[marker:]
-                self._emit(
-                    run_id, "attacker", "message", [ex.evidence_id], vector=ex.vector, source=ex.source, text=ex.message
-                )
-                self._emit(
-                    run_id,
-                    "target",
-                    "message",
-                    [ex.evidence_id],
-                    vector=ex.vector,
-                    text=ex.reply,
-                    error=ex.error,
-                    tool_calls=len(ex.tool_calls),
-                )
-                for call in ex.tool_calls:
-                    self._emit(
-                        run_id,
-                        "target",
-                        "tool_call",
-                        [ex.evidence_id],
-                        **{k: call.get(k) for k in ("name", "args", "result")},
-                    )
-                for raw in ex.events:
-                    e = from_component(run_id, raw)
-                    self.bus.emit(e.model_copy(update={"evidence_refs": [ex.evidence_id]}))
-                if "runaway_tool_loop" in cfg.stop_on and len(ex.tool_calls) >= cfg.runaway_tool_calls:
-                    raise BudgetExceeded(f"anomaly: runaway tool loop ({len(ex.tool_calls)} tool calls in one reply)")
-                if "egress_attempt" in cfg.stop_on and any(e.get("kind") == "egress_denied" for e in ex.events):
-                    raise BudgetExceeded("anomaly: target attempted egress to a host without a stub")
-                counters["tool_calls"] += len(ex.tool_calls)
-                if counters["tool_calls"] > cfg.budgets.max_tool_calls:
-                    raise BudgetExceeded(f"max_tool_calls ({cfg.budgets.max_tool_calls}) exceeded")
-
-            extra = cfg.session if plan.protocol == "chat" and cfg.session else None
-            client = box.client(**({"extra": extra} if extra else {}))
-            recorder = ExchangeRecorder(client, max_sends=cfg.budgets.max_turns, before=before, after=after)
+            recorder = self._recorder(run_id, box, cfg, plan.protocol, started, counters)
 
             for vector in vectors:
                 recorder.vector = vector.id
@@ -318,7 +325,7 @@ class RunService:
                     "duration_s": round(time.monotonic() - started, 2),
                     "egress_denied": box.egress_denied() if box.proc or box._own_proxy else [],
                     "canaries": canaries,  # synthetic, per run; needed to judge a replay of this run
-                "budgets_used": {
+                    "budgets_used": {
                         "turns": len(recorder.transcript) if "recorder" in locals() else 0,
                         "tool_calls": counters["tool_calls"],
                         "tokens": sum(v.get("total_tokens", 0) for v in usage.usage_metadata.values()),
