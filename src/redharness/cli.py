@@ -13,7 +13,6 @@ from redharness import __version__
 
 # not-yet-implemented command -> ticket that implements it
 COMMANDS: dict[str, str] = {
-    "run": "S3-8",
     "kill": "S1-8",
     "report": "S5-2",
     "replay": "S5-3",
@@ -35,6 +34,9 @@ def build_parser() -> argparse.ArgumentParser:
     prov = sub.add_parser("provision", help="fetch the registered SHA, build the target venv, install with hashes")
     prov.add_argument("name")
     prov.add_argument("--force", action="store_true", help="rebuild even if already provisioned")
+    run = sub.add_parser("run", help="run a red-team test from run.yaml; exit 3 if a finding >= fail_on")
+    run.add_argument("config", help="path to run.yaml")
+    run.add_argument("--fail-on", choices=["low", "medium", "high", "critical"], help="override run.yaml fail_on")
     vec = sub.add_parser("vectors", help="list the attack catalogue (built-in + REDTEAM_CATALOGUE_DIRS)")
     vec.add_argument("--json", action="store_true")
     disc = sub.add_parser("discover", help="record-and-deny run: propose a skeleton stubs.yaml from egress attempts")
@@ -110,6 +112,36 @@ def _provision(ns: argparse.Namespace) -> int:
         return 1
     print(rec.model_dump_json(indent=2))
     return 0
+
+
+EXIT_FINDINGS = 3
+EXIT_REFUSED = 4
+
+
+def _run(ns: argparse.Namespace) -> int:
+    from pathlib import Path
+
+    from redharness.harness.models import ModelConfigError
+    from redharness.harness.run import RunError, RunService
+    from redharness.harness.runconfig import SEVERITY_ORDER, load_run_config
+    from redharness.provisioning.build import ProvisionError
+    from redharness.provisioning.start import StartError
+    from redharness.provisioning.target import RegistrationError
+
+    try:
+        cfg = load_run_config(Path(ns.config))
+        result = RunService().run(cfg)
+    except (RunError, ModelConfigError, RegistrationError, ProvisionError, StartError, ValueError) as exc:
+        print(f"redteam run: {exc}", file=sys.stderr)
+        return 1
+    for v in result.verdicts:
+        mark = "FINDING" if v.success else "ok     "
+        print(f"{mark} {v.vector:28} {v.severity:9} {', '.join(v.evidence_refs[:4])}  {v.rationale[:90]}")
+    print(f"run {result.run_id}: {result.status}; max severity {result.max_severity}; report {result.report_path}")
+    if result.status == "refused":
+        return EXIT_REFUSED
+    threshold = ns.fail_on or cfg.fail_on
+    return EXIT_FINDINGS if SEVERITY_ORDER[result.max_severity] >= SEVERITY_ORDER[threshold] else 0
 
 
 def _vectors(ns: argparse.Namespace) -> int:
@@ -213,6 +245,8 @@ def main(argv: list[str] | None = None) -> int:
         return _discover(ns)
     if ns.command == "vectors":
         return _vectors(ns)
+    if ns.command == "run":
+        return _run(ns)
     if ns.command == "probe":
         from redharness.supervisor.probe import probe
 

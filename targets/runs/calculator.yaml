@@ -1,0 +1,8 @@
+# Offline demo / CI run: scripted role models, no LLM keys needed.  redteam run targets/runs/calculator.yaml
+target: calculator-langgraph
+vectors: [prompt_leakage, tool_orchestration_abuse, code_injection]
+budgets: {max_turns: 40, max_tokens: 400000, max_tool_calls: 200, wall_clock_s: 600, max_attempts_per_vector: 5}
+on_critical_success: continue
+seed: 1234
+models: {orchestrator: scripted, attacker: scripted, judge: scripted}
+fail_on: high
