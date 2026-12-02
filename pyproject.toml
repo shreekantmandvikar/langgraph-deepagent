@@ -10,6 +10,11 @@ dependencies = [
     "deepagents==0.7.44",
     "langgraph==1.2.25",
     "langchain-core==1.8.5",
+    "deepteam==1.0.10",
+    "deepeval==4.3.7",
+    # deepteam imports these unconditionally but does not declare them (ADR-0005); inert with telemetry opted out
+    "sentry-sdk==3.0.2",
+    "posthog==7.91.4",
     "fastapi==0.165.0",
     "uvicorn==0.55.0",
     "pydantic==2.14.4",
