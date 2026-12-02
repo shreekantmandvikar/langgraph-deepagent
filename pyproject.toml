@@ -5,9 +5,11 @@ description = "Red-team and adversarial testing harness for AI agents."
 readme = "README.md"
 requires-python = "==3.11.*"
 # Exact pins for direct dependencies; transitive pins live in uv.lock.
-# Library deps for the orchestrator (deepagents, deepteam, pyrit) are added by
-# their spike tickets (S0-5..S0-7) once their APIs are verified.
+# Orchestration libraries are pinned to the versions verified in ADR-0004..0006.
 dependencies = [
+    "deepagents==0.7.44",
+    "langgraph==1.2.25",
+    "langchain-core==1.8.5",
     "fastapi==0.165.0",
     "uvicorn==0.55.0",
     "pydantic==2.14.4",
