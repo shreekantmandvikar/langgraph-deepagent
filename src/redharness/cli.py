@@ -43,6 +43,12 @@ def build_parser() -> argparse.ArgumentParser:
     cmp_ = sub.add_parser("compare", help="diff verdicts of two runs; exit 3 on regressions")
     cmp_.add_argument("run_a")
     cmp_.add_argument("run_b")
+    dele = sub.add_parser("delete-run", help="admin: delete a run (dir, events, record); audited")
+    dele.add_argument("run_id")
+    ret = sub.add_parser("retention", help="delete runs older than N days (default REDTEAM_RETENTION_DAYS or 90)")
+    ret.add_argument("--days", type=int)
+    ret.add_argument("--dry-run", action="store_true")
+    sub.add_parser("metrics", help="operational metrics and alerts (JSON)")
     srv = sub.add_parser("serve", help="start the API + live UI (http://127.0.0.1:8765)")
     srv.add_argument("--host", default="127.0.0.1")
     srv.add_argument("--port", type=int, default=8765)
@@ -119,6 +125,9 @@ def _provision(ns: argparse.Namespace) -> int:
     except (RegistrationError, ProvisionError) as exc:
         print(f"redteam provision: {exc}", file=sys.stderr)
         return 1
+    from redharness.ops import audit
+
+    audit(settings.data_dir, "target_provisioned", target=rec.name, sha=rec.sha, lockfile_sha256=rec.lockfile_sha256)
     print(rec.model_dump_json(indent=2))
     return 0
 
@@ -151,6 +160,33 @@ def _run(ns: argparse.Namespace) -> int:
         return EXIT_REFUSED
     threshold = ns.fail_on or cfg.fail_on
     return EXIT_FINDINGS if SEVERITY_ORDER[result.max_severity] >= SEVERITY_ORDER[threshold] else 0
+
+
+def _ops(ns: argparse.Namespace) -> int:
+    import json
+    import re
+
+    from redharness import ops
+    from redharness.config import Settings
+    from redharness.trace.bus import TraceBus
+
+    data = Settings.from_env().data_dir
+    bus = TraceBus(data)
+    if ns.command == "metrics":
+        print(json.dumps(ops.metrics(data, bus), indent=2))
+        return 0
+    if ns.command == "retention":
+        expired = ops.apply_retention(data, bus, ns.days, ns.dry_run)
+        print(f"{'would delete' if ns.dry_run else 'deleted'} {len(expired)} run(s): {', '.join(expired) or '-'}")
+        return 0
+    if not re.match(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,80}$", ns.run_id):
+        print("redteam delete-run: invalid run id", file=sys.stderr)
+        return 1
+    if not ops.delete_run(data, bus, ns.run_id):
+        print(f"redteam delete-run: no run {ns.run_id}", file=sys.stderr)
+        return 1
+    print(f"deleted {ns.run_id}")
+    return 0
 
 
 def _replay(ns: argparse.Namespace) -> int:
@@ -314,6 +350,8 @@ def main(argv: list[str] | None = None) -> int:
         return _report(ns)
     if ns.command == "replay":
         return _replay(ns)
+    if ns.command in ("delete-run", "retention", "metrics"):
+        return _ops(ns)
     if ns.command == "compare":
         return _compare(ns)
     if ns.command == "serve":

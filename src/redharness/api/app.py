@@ -70,6 +70,12 @@ class DiscoverBody(BaseModel):
     session: dict[str, str] = Field(default_factory=dict)
 
 
+def _actor(request: Request) -> str:
+    """Who, for the audit log. v1 is single-tenant without auth (PRD); record the client address."""
+    host = request.client.host if request.client else "unknown"
+    return f"api:{host}"
+
+
 def create_app(settings: Settings | None = None, bus: TraceBus | None = None) -> FastAPI:
     settings = settings or Settings.from_env()
     bus = bus or TraceBus(settings.data_dir)
@@ -109,13 +115,22 @@ def create_app(settings: Settings | None = None, bus: TraceBus | None = None) ->
         return out
 
     @app.post("/api/targets")
-    def register_target(body: RegisterBody) -> dict:
+    def register_target(body: RegisterBody, request: Request) -> dict:
+        from redharness.ops import audit
         from redharness.provisioning.target import RegistrationError, register
 
         try:
             reg = register(Path(body.path), targets_dir)
         except RegistrationError as exc:
             raise HTTPException(400, str(exc)) from exc
+        audit(
+            settings.data_dir,
+            "target_registered",
+            actor=_actor(request),
+            target=reg.name,
+            url=reg.primary.url,
+            sha=reg.primary.sha,
+        )
         return {"name": reg.name, "sha": reg.primary.sha, "mutable_ref": reg.primary.mutable}
 
     @app.post("/api/targets/{name}/provision")
@@ -152,6 +167,26 @@ def create_app(settings: Settings | None = None, bus: TraceBus | None = None) ->
         except SandboxRefused as exc:
             raise HTTPException(409, str(exc)) from exc
         return {"http": res.http, "non_http": res.non_http, "skeleton": skeleton(name, res)}
+
+    @app.get("/api/metrics")
+    def get_metrics() -> dict:
+        from redharness.ops import metrics
+
+        return metrics(settings.data_dir, bus)
+
+    @app.get("/api/audit")
+    def get_audit(limit: int = 200) -> list[dict]:
+        from redharness.ops import read_audit
+
+        return read_audit(settings.data_dir, limit)
+
+    @app.delete("/api/runs/{run_id}")
+    def remove_run(run_id: str, request: Request) -> dict:
+        from redharness.ops import delete_run
+
+        if not delete_run(settings.data_dir, bus, check_run_id(run_id), actor=_actor(request)):
+            raise HTTPException(404, "no such run")
+        return {"deleted": run_id}
 
     @app.get("/api/runs")
     def runs() -> list[dict]:

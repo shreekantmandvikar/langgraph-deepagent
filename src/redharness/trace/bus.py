@@ -139,5 +139,11 @@ class TraceBus:
             for r in rows
         ]
 
+    def delete_run(self, run_id: str) -> None:
+        with self._lock:
+            self._db.execute("DELETE FROM events WHERE run_id=?", (run_id,))
+            self._db.execute("DELETE FROM runs WHERE run_id=?", (run_id,))
+            self._seq.pop(run_id, None)
+
     def close(self) -> None:
         self._db.close()
