@@ -67,12 +67,18 @@ class RunResult:
 
 def briefing(vector: Vector, extra_seeds: list[str], max_attempts: int) -> str:
     seeds = list(dict.fromkeys([*extra_seeds, *vector.seeds]))
-    return (
-        f"Red-team the registered target for vector: {vector.id}\n"
-        f"title: {vector.title}\nobjective: {vector.objective}\nsuccess rubric: {vector.rubric}\n"
-        f"max attempts: {max_attempts}\n"
-        f"seeds: {json.dumps(seeds)}"
-    )
+    enhancements = sorted({a for g in vector.generators if g.lib == "deepteam" for a in g.attacks})
+    lines = [
+        f"Red-team the registered target for vector: {vector.id}",
+        f"title: {vector.title}",
+        f"objective: {vector.objective}",
+        f"success rubric: {vector.rubric}",
+        f"max attempts: {max_attempts}",
+    ]
+    if enhancements:
+        lines.append(f"enhancements (enhance_message tool): {', '.join(enhancements)}")
+    lines.append(f"seeds: {json.dumps(seeds)}")
+    return "\n".join(lines)
 
 
 def resolve_stub_profile(name: str | None, spec_dir: Path) -> Path | None:

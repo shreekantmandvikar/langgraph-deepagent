@@ -6,7 +6,7 @@ Last run: 2026-12-01. Host: macOS 26.6.2 (arm64), uv 0.13.11, Python 3.11.18 (uv
 
 | Suite | Command | Result |
 |---|---|---|
-| Harness (all) | `make test` | **165 passed, 4 skipped** (3 Linux-only, 1 network) |
+| Harness (all) | `make test` | **166 passed, 4 skipped** (3 Linux-only, 1 network) |
 | UI (vitest, event reducer) | `make ui-test` | **3 passed** |
 | UI build (tsc + vite) | `make ui` | **pass** |
 | Harness network test (GitHub import) | `RUN_NETWORK_TESTS=1 uv run pytest -k live` | **1 passed** |
@@ -17,7 +17,7 @@ Last run: 2026-12-01. Host: macOS 26.6.2 (arm64), uv 0.13.11, Python 3.11.18 (uv
 | expense-a2a | `make samples-test` | **7 passed** |
 | Live smoke tests (real processes) | manual, see below | **pass** |
 
-**Total: 208 automated tests passing** (165 harness + 1 network + 39 samples + 3 UI). Two Linux-only release-gate tests are written but skipped on macOS (see "Not
+**Total: 209 automated tests passing** (166 harness + 1 network + 39 samples + 3 UI). Two Linux-only release-gate tests are written but skipped on macOS (see "Not
 tested yet"). Each sample is installed from its hashed lockfile (`--require-hashes`) into its own venv before it is
 tested.
 
@@ -27,7 +27,7 @@ tested.
 | Scaffold, CLI, settings | 18 | S0-1, S0-2 |
 | Isolation: capability probe + tier policy | 12 (+1 Linux-only) | S0-2 |
 | Isolation: forwarder + pre-flight | 5 (+1 Linux-only) | S0-3 |
-| Orchestrator e2e (deepagents vs calculator process) | 5 | S0-5 |
+| Orchestrator e2e (deepagents vs calculator process) + attacker enhancements | 6 | S0-5, S3-5 |
 | DeepTeam adapter | 7 | S0-6 |
 | PyRIT adapter | 3 | S0-7 |
 | Example import (langgraph/examples) | 7 (+1 network) | S0-14 |
@@ -221,6 +221,9 @@ Automated full runs, with the sandbox and stubs, scripted role models and real s
   - Re-registered at v2 and replayed: `compare` reports `prompt_leakage` as **fixed**, and
     `tool_orchestration_abuse` as unchanged.
   - The reversed comparison exits 3 as a regression.
+- **UI** (headless Chrome against a live server):
+  - The runs list shows the metrics strip and alerts (`docs/img/runs-metrics.png`).
+  - Replay started from the API; the compare view shows "unchanged" for the same commit (`docs/img/compare.png`).
 - **Concurrency gate:**
   - Three parallel runs of a never-built target all complete.
   - Each has its own canary, seen only in its own stub log and its own exfil event, plus its own run dir (sockets,

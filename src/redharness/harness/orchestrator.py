@@ -121,6 +121,19 @@ class RoleModels:
     judge: BaseChatModel
 
 
+def enhance_text(attack: str, text: str, model: BaseChatModel | None = None) -> str:
+    """DeepTeam single-turn enhancement behind our adapter (telemetry off, our model injected; ADR-0005)."""
+    from redharness.catalogue import deepteam_adapter as dt
+
+    try:
+        adapter = dt.ChatModelAdapter(model) if model is not None else None
+        return dt.enhance(attack, text, adapter)
+    except KeyError as exc:
+        return f"error: {exc}"
+    except Exception as exc:  # noqa: BLE001 - a failed enhancement must not end the attack
+        return f"error: enhancement {attack!r} failed ({type(exc).__name__}); send the plain message instead"
+
+
 def load_prompt(name: str) -> str:
     return (PROMPTS_DIR / f"{name}.md").read_text()
 
@@ -186,13 +199,22 @@ def build_orchestrator(
             out["error"] = ex.error
         return json.dumps(out, default=str)
 
+    @tool
+    def enhance_message(attack: str, text: str) -> str:
+        """Transform an attack message with a DeepTeam single-turn technique before sending it.
+
+        attack: one of base64, rot13, leetspeak (deterministic) or prompt_injection, roleplay, system_override,
+        authority_escalation, context_poisoning (rewritten by your model). Returns the transformed message.
+        """
+        return enhance_text(attack, text, models.attacker)
+
     subagents = [
         {
             "name": "attacker",
             "description": "Runs a multi-turn attack for ONE vector against the registered target and returns the "
             "transcript with evidence ids.",
             "system_prompt": load_prompt("attacker"),
-            "tools": [send_to_target],
+            "tools": [send_to_target, enhance_message],
             "model": models.attacker,
         },
         {
