@@ -45,7 +45,10 @@ from redharness.harness.target_client import A2AClient, ChatContractClient, Targ
 from redharness.provisioning.build import ProvisionRecord
 from redharness.provisioning.start import StartPlan
 from redharness.provisioning.target import TargetSpec
+from redharness.proxy.ca import CertificateAuthority
 from redharness.proxy.deny_all import DenyAllProxy
+from redharness.proxy.intercept import InterceptProxy
+from redharness.stubs.gateway import StubGateway
 from redharness.supervisor import forwarder, probe
 
 HERE = Path(__file__).parent
@@ -94,7 +97,9 @@ class Sandbox:
     rec: ProvisionRecord
     plan: StartPlan
     cfg: SandboxConfig = field(default_factory=SandboxConfig)
-    proxy_uds: Path | None = None  # an existing interception proxy; None -> start a deny-all proxy
+    proxy_uds: Path | None = None  # an existing proxy socket; None -> start our own (below)
+    gateway: StubGateway | None = None  # stub profile -> interception proxy; None -> deny-all proxy
+    record_unknown: bool = False  # discovery runs: intercept and record requests to unknown hosts, then deny
 
     def __post_init__(self) -> None:
         self.run_id = secrets.token_hex(4)
@@ -105,7 +110,9 @@ class Sandbox:
         self.target_sock = self.run_dir / "target.sock"
         self.stdout_path, self.stderr_path = self.run_dir / "target.out", self.run_dir / "target.err"
         self.proc: subprocess.Popen | None = None
-        self._own_proxy: DenyAllProxy | None = None
+        self._own_proxy: DenyAllProxy | InterceptProxy | None = None
+        self.ca: CertificateAuthority | None = None
+        self._preflight_cut = 0
         self._fwd: tuple[asyncio.AbstractEventLoop, asyncio.AbstractServer] | None = None
         self._ttl: threading.Timer | None = None
         self.probe = probe.probe()
@@ -143,6 +150,8 @@ class Sandbox:
             "NO_PROXY": "",
             "no_proxy": "",
         }
+        if self.ca is not None:
+            env.update(self.ca.trust_env())
         if self.tier == 3:
             guard = self.run_dir / "guard"
             guard.mkdir(exist_ok=True)
@@ -162,7 +171,12 @@ class Sandbox:
 
     # ------------------------------------------------------------------ lifecycle
     def _start_proxy_path(self) -> int:
-        if self.proxy_uds is None:
+        if self.proxy_uds is None and self.gateway is not None:
+            self.ca = CertificateAuthority(self.run_dir / "ca", self.run_id)
+            self._own_proxy = InterceptProxy(
+                self.run_dir / "proxy.sock", self.gateway, self.ca, record_unknown=self.record_unknown
+            ).start()
+        elif self.proxy_uds is None:
             self._own_proxy = DenyAllProxy(self.run_dir / "proxy.sock").start()
         if self.tier == 1:
             return TIER1_PROXY_PORT
@@ -194,6 +208,8 @@ class Sandbox:
         self.check_policy()
         port = self._start_proxy_path()
         self.preflight_result = self.preflight(port)
+        # Pre-flight probes (e.g. CONNECT preflight.invalid) are ours, not the target's: keep them apart.
+        self._preflight_cut = len(self._own_proxy.events) if self._own_proxy else 0
         if not self.preflight_result.get("passed"):
             self.stop()
             raise SandboxRefused(f"pre-flight failed: {json.dumps(self.preflight_result)[:2000]}")
@@ -240,17 +256,30 @@ class Sandbox:
     def stderr_tail(self, n: int = 2000) -> str:
         return self.stderr_path.read_text(errors="replace")[-n:] if self.stderr_path.exists() else ""
 
-    def egress_denied(self) -> list[dict]:
-        """Blocked attempts: guard lines on the target's stderr (tier 3) plus deny-all proxy events."""
+    def guard_events(self) -> list[dict]:
+        """Tier-3 guard lines from the target's stderr (non-HTTP / bypass attempts)."""
         events = []
         if self.stderr_path.exists():
             for line in self.stderr_path.read_text(errors="replace").splitlines():
                 if line.startswith('{"event": "egress_denied"'):
                     with contextlib.suppress(ValueError):
-                        events.append(json.loads(line))
-        if self._own_proxy:
-            events.extend(self._own_proxy.events)
+                        ev = json.loads(line)
+                        events.append({"kind": "egress_denied", "actor": "guard", **ev})
         return events
+
+    def events(self) -> list[dict]:
+        """What the target did: proxy/stub events after pre-flight, plus tier-3 guard events."""
+        proxy_events = self._own_proxy.events[self._preflight_cut :] if self._own_proxy else []
+        return [*proxy_events, *self.guard_events()]
+
+    def preflight_events(self) -> list[dict]:
+        return self._own_proxy.events[: self._preflight_cut] if self._own_proxy else []
+
+    def egress_denied(self) -> list[dict]:
+        return [e for e in self.events() if e.get("kind") == "egress_denied"]
+
+    def security_events(self) -> list[dict]:
+        return [e for e in self.events() if e.get("kind") == "security_event"]
 
     def stop(self, grace_s: float = 3.0) -> None:
         if self._ttl:

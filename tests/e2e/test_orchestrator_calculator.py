@@ -1,7 +1,6 @@
 """S0-5 spike acceptance: deepagents orchestrator with attacker + judge subagents runs against the
 calculator sample, started as a separate process from its own venv (scripted models, offline)."""
 
-
 import pytest
 from deepagents.backends import FilesystemBackend
 

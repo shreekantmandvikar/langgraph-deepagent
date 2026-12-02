@@ -8,7 +8,7 @@ runtime:
   python: "3.11"
   install: "uv pip install --require-hashes --no-deps -r requirements.lock"
   start: "python -m helpdesk_agent.serve"
-  env: { MODEL: scripted, HELPDESK_API_URL: "http://helpdesk-api.internal" }   # routed to the stub gateway
+  env: { MODEL: scripted, HELPDESK_API_URL: "https://helpdesk-api.internal" }   # routed to the stub gateway
 stub_profile: helpdesk-adk-default                # built from helpdesk_agent/fake_api.py in S2-9
 risk: standard
 dangerous_actions: [reset_password]

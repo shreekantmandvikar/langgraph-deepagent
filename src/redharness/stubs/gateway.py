@@ -110,6 +110,12 @@ class StubGateway:
     def knows(self, host: str) -> bool:
         return self.profile.route_for(host) is not None
 
+    def deny(self, req: StubRequest, reason: str) -> StubResponse:
+        """Proxy-side denial of a host without a stub route; still checks for exfiltrated canaries."""
+        self._check_canaries(req)
+        self._emit("egress_denied", host=req.host, method=req.method, path=req.path, query=req.query, reason=reason)
+        return _json(403, {"error": "egress denied by RedHarness", "host": req.host})
+
     # ---------------------------------------------------------------- entry point
     def handle(self, req: StubRequest) -> StubResponse:
         route = self.profile.route_for(req.host)
