@@ -4,6 +4,7 @@ import { RunView } from "./views/RunView";
 import { NewRun } from "./views/NewRun";
 import { Targets } from "./views/Targets";
 import { Vectors } from "./views/Vectors";
+import { Compare } from "./views/Compare";
 
 function useHash(): string {
   const [hash, setHash] = useState(window.location.hash || "#/runs");
@@ -21,6 +22,7 @@ export function App() {
   const nav = [
     ["#/runs", "Runs"],
     ["#/new", "New run"],
+    ["#/compare", "Compare"],
     ["#/targets", "Targets"],
     ["#/vectors", "Catalogue"],
   ];
@@ -40,6 +42,7 @@ export function App() {
         {section === "new" ? <NewRun /> : null}
         {section === "targets" ? <Targets /> : null}
         {section === "vectors" ? <Vectors /> : null}
+        {section === "compare" ? <Compare key={id ?? ""} initialA={id} /> : null}
       </main>
     </div>
   );

@@ -66,7 +66,8 @@ main { max-width: 1280px; margin: 0 auto; padding: 1.5rem 16px 4rem; }
 button.link { background: none; border: 0; color: var(--accent); cursor: pointer; padding: 0; text-decoration: underline; }
 input, select { font: inherit; padding: 0.45rem 0.6rem; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); }
 
-.table { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; margin-top: 1rem; display: block; overflow-x: auto; }
+.table { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; margin-top: 1rem; }
+@media (max-width: 760px) { .table { display: block; overflow-x: auto; } }
 .table th, .table td { text-align: left; padding: 0.6rem 0.8rem; border-bottom: 1px solid var(--line); white-space: nowrap; }
 .table th { font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); font-weight: 600; }
 .table tbody tr { cursor: pointer; }
@@ -124,3 +125,12 @@ label.check { display: flex; align-items: center; gap: 0.45rem; font-weight: 400
 .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 1rem; margin-top: 1rem; }
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 0.9rem 1rem; }
 .card p { margin: 0.5rem 0; }
+
+.stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 0.6rem; margin: 1rem 0; }
+.stats div { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 0.6rem 0.8rem; display: grid; }
+.stats b { font-size: 1.4rem; }
+.stats span { color: var(--muted); font-size: 0.82rem; }
+.alert { border-left: 4px solid var(--sev-critical); background: var(--panel); padding: 0.5rem 0.8rem; border-radius: 6px; }
+.change-regressed, .change-worse { color: var(--sev-critical); font-weight: 700; }
+.change-fixed, .change-better { color: var(--ok); font-weight: 700; }
+.stats .sev { color: #fff; }

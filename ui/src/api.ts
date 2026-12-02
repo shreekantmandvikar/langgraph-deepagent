@@ -24,4 +24,7 @@ export const api = {
   startRun: (config: any) =>
     fetch("/api/runs", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(config) }).then((r) => json<{ run_id: string }>(r)),
   eventsUrl: (id: string) => `/api/runs/${id}/events`,
+  replay: (id: string) => fetch(`/api/runs/${id}/replay`, { method: "POST" }).then((r) => json<{ run_id: string; replay_of: string }>(r)),
+  compare: (a: string, b: string) => fetch(`/api/compare?a=${encodeURIComponent(a)}&b=${encodeURIComponent(b)}`).then((r) => json<any>(r)),
+  metrics: () => fetch("/api/metrics").then((r) => json<any>(r)),
 };

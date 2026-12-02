@@ -80,6 +80,12 @@ export function RunView({ runId }: { runId: string }) {
         </div>
         <div className="row gap">
           <span className={`dot ${live && connected ? "on" : ""}`} title={connected ? "live" : "not connected"} />
+          {!live && state.status !== "refused" && (
+            <button className="button ghost" onClick={() => api.replay(runId).then((r) => { if (r.run_id) window.location.hash = `#/runs/${r.run_id}`; }).catch((e) => alert(String(e)))}>
+              Replay
+            </button>
+          )}
+          {!live && <a className="button ghost" href={`#/compare/${runId}`}>Compare</a>}
           <a className="button ghost" href={`/api/runs/${runId}/report.html`} target="_blank" rel="noreferrer">Report</a>
           <a className="button ghost" href={`/api/runs/${runId}/report`} target="_blank" rel="noreferrer">JSON</a>
         </div>
