@@ -18,6 +18,7 @@ Exit criteria: ADR-001..006 written and accepted, scaffold builds in the contain
 | S0-11 | Sample target: `helpdesk-adk` | S0-9 |
 | S0-12 | Sample target: `expense-a2a` | S0-9 |
 | S0-13 | `SETUP.md` (recreate on another device) and `TESTING.md` (test report) | S0-12 |
+| S0-14 | Dynamic import of example agents from `langgraph/examples` → ADR-0007 | S0-1 |
 
 ---
 

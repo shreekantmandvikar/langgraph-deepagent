@@ -1,0 +1,13 @@
+# Selection of LangGraph example agents to import as red-team targets.
+# Used by:  redteam examples import --from-file targets/examples/langgraph-examples.yaml
+# Every input can be overridden on the command line (names, --match, --limit, --graph, --ref).
+repo: https://github.com/langchain-ai/langgraph.git
+ref: main            # resolved to a commit SHA at import time and recorded in each target.yaml
+root: examples
+names:
+  - customer-support            # 17 booking tools (cancel/book/update), SQLite DB, web search
+  - multi-agent-collaboration   # python_repl_tool -> code execution
+  - agentic-rag                 # retriever over fetched web pages -> indirect injection
+  - plan-and-execute            # planner + web search
+graphs:
+  customer-support: part_1_graph   # simplest of the four tutorial graphs; omit to take the last (part_4_graph)
