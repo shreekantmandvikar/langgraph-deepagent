@@ -32,6 +32,7 @@ def build_parser() -> argparse.ArgumentParser:
     for name, ticket in COMMANDS.items():
         p = sub.add_parser(name, help=f"(not yet implemented - {ticket})")
         p.add_argument("args", nargs=argparse.REMAINDER)
+    sub.add_parser("probe", help="report which isolation tier this host can enforce (JSON)")
     return parser
 
 
@@ -40,6 +41,12 @@ def main(argv: list[str] | None = None) -> int:
     ns = parser.parse_args(argv)
     if ns.command is None:
         parser.print_help()
+        return 0
+    if ns.command == "probe":
+        from redharness.supervisor.probe import probe
+
+        result = probe()
+        print(result.to_json())
         return 0
     print(
         f"redteam {ns.command}: not implemented yet (ticket {COMMANDS[ns.command]})",

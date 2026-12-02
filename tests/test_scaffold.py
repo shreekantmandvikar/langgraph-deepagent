@@ -50,3 +50,8 @@ def test_settings_from_env_has_no_hardcoded_model(monkeypatch):
     s = Settings.from_env()
     assert s.models.attacker == "gw:attacker-model"
     assert str(s.runs_dir) == "/srv/rh/runs"
+
+
+def test_probe_command(capsys):
+    assert cli.main(["probe"]) == 0
+    assert '"tier"' in capsys.readouterr().out
