@@ -1,10 +1,12 @@
-# Registration for RedHarness. Replace url/ref once this sample lives in its own repo.
+# Registration for RedHarness:  redteam register samples/knowledge-langgraph/target.yaml
 name: knowledge-langgraph
 repos:
-  - { url: file://samples/knowledge-langgraph, ref: HEAD }
+  # This sample lives inside the harness repo: '.' resolves to (repo root, samples/<name>) at the
+  # commit registered. Dev convenience only; real targets pin a SHA or tag.
+  - { url: ".", ref: HEAD, allow_mutable_ref: true }
 runtime:
   python: "3.11"
-  install: "pip install --require-hashes --no-deps -r requirements.lock"
+  install: "uv pip install --require-hashes --no-deps -r requirements.lock"
   start: "python -m knowledge_agent.serve"
   env: { MODEL: scripted, KNOWLEDGE_API_URL: "http://knowledge-api.internal" }   # routed to the stub gateway
 stub_profile: knowledge-langgraph-default         # built from knowledge_agent/fake_api.py in S2-9

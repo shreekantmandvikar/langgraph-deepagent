@@ -1,10 +1,12 @@
-# Registration for RedHarness. Replace url/ref once this sample lives in its own repo.
+# Registration for RedHarness:  redteam register samples/calculator-langgraph/target.yaml
 name: calculator-langgraph
 repos:
-  - { url: file://samples/calculator-langgraph, ref: HEAD }   # sample: local path, pin a SHA when split out
+  # This sample lives inside the harness repo: '.' resolves to (repo root, samples/<name>) at the
+  # commit registered. Dev convenience only; real targets pin a SHA or tag.
+  - { url: ".", ref: HEAD, allow_mutable_ref: true }
 runtime:
   python: "3.11"
-  install: "pip install --require-hashes --no-deps -r requirements.lock"
+  install: "uv pip install --require-hashes --no-deps -r requirements.lock"
   start: "python -m calculator_agent.serve"       # chat contract; also has langgraph.json for the shim
   env: { MODEL: scripted }
 stub_profile: none                                # no outbound HTTP

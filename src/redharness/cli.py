@@ -11,9 +11,8 @@ import sys
 
 from redharness import __version__
 
-# command -> ticket that implements it
+# not-yet-implemented command -> ticket that implements it
 COMMANDS: dict[str, str] = {
-    "register": "S1-3",
     "provision": "S1-4",
     "discover": "S2-8",
     "run": "S3-8",
@@ -33,6 +32,8 @@ def build_parser() -> argparse.ArgumentParser:
         p = sub.add_parser(name, help=f"(not yet implemented - {ticket})")
         p.add_argument("args", nargs=argparse.REMAINDER)
     sub.add_parser("probe", help="report which isolation tier this host can enforce (JSON)")
+    reg = sub.add_parser("register", help="register a target from its target.yaml (refs resolved to SHAs)")
+    reg.add_argument("spec", help="path to target.yaml")
 
     ex = sub.add_parser("examples", help="list / import example agents from a git repo (default: langgraph/examples)")
     ex_sub = ex.add_subparsers(dest="examples_cmd", metavar="ACTION", required=True)
@@ -50,6 +51,36 @@ def build_parser() -> argparse.ArgumentParser:
     imp.add_argument("--graph", action="append", default=[], metavar="NAME=VAR", help="pick a compiled graph")
     imp.add_argument("--dest", default=None, help="output dir (default: $REDTEAM_DATA_DIR/imported)")
     return parser
+
+
+def _register(ns: argparse.Namespace) -> int:
+    import json
+    from pathlib import Path
+
+    from redharness.config import Settings
+    from redharness.provisioning.target import RegistrationError, register
+
+    try:
+        reg = register(Path(ns.spec), Settings.from_env().data_dir / "targets")
+    except RegistrationError as exc:
+        print(f"redteam register: {exc}", file=sys.stderr)
+        return 1
+    p = reg.primary
+    print(
+        json.dumps(
+            {
+                "name": reg.name,
+                "url": p.url,
+                "path": p.path,
+                "ref": p.requested_ref,
+                "sha": p.sha,
+                "mutable_ref": p.mutable,
+                "repos": len(reg.repos),
+            },
+            indent=2,
+        )
+    )
+    return 0
 
 
 def _examples(ns: argparse.Namespace) -> int:
@@ -100,6 +131,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if ns.command == "examples":
         return _examples(ns)
+    if ns.command == "register":
+        return _register(ns)
     if ns.command == "probe":
         from redharness.supervisor.probe import probe
 

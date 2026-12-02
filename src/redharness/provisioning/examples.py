@@ -352,9 +352,13 @@ def import_entry(
         "name": f"lg-example-{entry.name}",
         "repos": [{"url": loc["repo"], "ref": loc["sha"], "path": loc["path"]}],
         "imported_via": {"catalog": source_repo, "catalog_ref": source_sha, "catalog_path": entry.path},
+        "local_source": ".",  # generated files live next to this target.yaml; repos[] is provenance
         "runtime": {
             "python": "3.11",
-            "install": "pip install --require-hashes --no-deps -r requirements.lock",
+            # requirements.in has no pins (notebooks don't declare versions): lock with hashes at provision time
+            "install": "uv pip compile --quiet --generate-hashes --python-version 3.11"
+            " requirements.in -o requirements.lock"
+            " && uv pip install --require-hashes --no-deps -r requirements.lock",
             "start": "langgraph.json",
         },
         "env_required": analysis.env,
