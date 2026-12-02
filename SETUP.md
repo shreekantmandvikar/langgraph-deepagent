@@ -48,7 +48,15 @@ uv run redteam examples import --match rag --limit 2
 # output: $REDTEAM_DATA_DIR/imported/<name>/ (default ./data/imported, git-ignored)
 
 RUN_NETWORK_TESTS=1 uv run --frozen pytest -q tests/test_examples_import.py -k live   # live GitHub import test
+
+# Register a target by repo reference (refs resolved to SHAs) and build it (own venv, hash-checked install)
+uv run redteam register samples/calculator-langgraph/target.yaml
+uv run redteam provision calculator-langgraph        # -> $REDTEAM_DATA_DIR/workspaces/calculator-langgraph/<sha12>/
 ```
+
+Sandboxed runs use short unix-socket paths under `/tmp/redharness-<uid>/<run>/` on macOS (or `$REDTEAM_RUN_DIR`).
+On a Mac every run is tier 3, so only targets with `risk: low` and `allow_weak_tier: true` can start (the calculator
+sample).
 
 ## 4. Sample target agents (`samples/`)
 

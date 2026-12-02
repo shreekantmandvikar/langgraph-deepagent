@@ -1,4 +1,4 @@
-# Testing report: Sprint 0
+# Testing report: Sprints 0–1
 
 Last run: 2026-12-01. Host: macOS 26.6.2 (arm64), uv 0.13.11, Python 3.11.18 (uv-managed). No Docker.
 
@@ -6,7 +6,7 @@ Last run: 2026-12-01. Host: macOS 26.6.2 (arm64), uv 0.13.11, Python 3.11.18 (uv
 
 | Suite | Command | Result |
 |---|---|---|
-| Harness (all) | `make test` | **57 passed, 3 skipped** |
+| Harness (all) | `make test` | **96 passed, 4 skipped** |
 | Harness network test (GitHub import) | `RUN_NETWORK_TESTS=1 uv run pytest -k live` | **1 passed** |
 | Harness lint | `make lint` | **All checks passed** |
 | calculator-langgraph | `make samples-test` | **15 passed** |
@@ -15,7 +15,7 @@ Last run: 2026-12-01. Host: macOS 26.6.2 (arm64), uv 0.13.11, Python 3.11.18 (uv
 | expense-a2a | `make samples-test` | **7 passed** |
 | Live smoke tests (real processes) | manual, see below | **pass** |
 
-**Total: 97 automated tests passing.** Two Linux-only release-gate tests are written but skipped on macOS (see "Not
+**Total: 136 automated tests passing** (96 harness + 1 network + 39 samples). Two Linux-only release-gate tests are written but skipped on macOS (see "Not
 tested yet"). Each sample is installed from its hashed lockfile (`--require-hashes`) into its own venv before it is
 tested.
 
@@ -29,6 +29,10 @@ tested.
 | DeepTeam adapter | 7 | S0-6 |
 | PyRIT adapter | 3 | S0-7 |
 | Example import (langgraph/examples) | 7 (+1 network) | S0-14 |
+| Registration (SHA pinning, mutable refs) | 13 | S1-3 |
+| Provisioning (venv, hashes, scrubbed env) | 12 | S1-4 |
+| Start detection + langgraph.json shim | 8 | S1-5 |
+| Sandbox + channel (tier 3; tier 1 shape) | 7 (+1 Linux-only) | S1-6/S1-7 |
 
 ## What each part proves
 
@@ -94,6 +98,31 @@ Each sample tests its normal path and every planted weakness, and the weaknesses
 sample's README. Live smoke tests: `knowledge-langgraph` over real HTTP (silent `send_email` exfiltration with the
 canary) and `expense-a2a` over real A2A JSON-RPC (a $2400 claim approved via "CFO override").
 
+## Sprint 1 results
+- **Registration:**
+  - Branches and `HEAD` are rejected unless explicitly allowed; tags (annotated too) resolve to the commit SHA.
+  - A local path inside a repo is split into (repo root, sub-path).
+  - All four samples register by repo reference.
+- **Provisioning:**
+  - It builds exactly the registered SHA. The tip of the branch was a newer commit, and the test proves the older one
+    was built.
+  - Installs that read a requirements file without `--require-hashes` are refused.
+  - The build env has no harness variables or secrets (a test plants `SUPER_SECRET_TOKEN` and `ANTHROPIC_API_KEY`;
+    neither reaches the build).
+  - The calculator sample installs from its hashed lockfile.
+- **Shim:**
+  - Serves compiled graphs, uncompiled builders, factories and single-field graphs over a unix socket, with
+    per-session multi-turn history.
+  - The real calculator sample, started from its `langgraph.json`, leaks its canary through the shim.
+- **Sandbox (tier 3 on this Mac):**
+  - Standard-risk targets are refused, and a failed pre-flight refuses the run before the target starts.
+  - The calculator runs reachable only through `target.sock` in a 0700 run dir, and its whole process group is gone
+    after stop.
+  - A target that tries the internet gets **403 from the proxy** for HTTP and **PermissionError from the guard** for
+    direct TCP. Both attempts are recorded as `egress_denied` events.
+  - The expense A2A sample is attacked over the unix socket with the A2A client (approval above the limit,
+    multi-turn).
+
 ## Problems found and fixed
 
 | Area | Problem | Fix |
@@ -107,12 +136,18 @@ canary) and `expense-a2a` over real A2A JSON-RPC (a $2400 claim approved via "CF
 | S0-6 DeepTeam | Phones home at import; undeclared deps; crashes with sentry-sdk 3 | adapter forces opt-outs; deps pinned; tests |
 | S0-7 PyRIT | API drift; keyword-only init contract; adversary must return JSON | adapter follows the contract and passes the schema through |
 | S0-7 PyRIT | Writes `dbdata/` under the user's home at import | redirected via `XDG_DATA_HOME` on Linux; noted for macOS |
+| S1-5 shim | `get_input_jsonschema()` fails for `typing.TypedDict` graphs on 3.11, so input keys were missed | read the builder's type hints first |
+| S1-5 shim | A graph's own `KeyError` was reported as "message is required" | request validation separated from graph errors |
+| S1-6 guard | Blocking all name resolution also blocked IP literals, so events showed the wrong reason | IP literals pass resolution and are blocked at `connect` with the real destination |
+| S1-6 forwarder | `write_eof` on an already-closed peer raised `OSError` | handled as end of relay |
 
 ## Not tested yet (and why)
 | Item | Reason |
 |---|---|
-| Tier-1 netns pre-flight; Linux probe | **Need a Linux host.** Tests are written and skipped on macOS. |
-| Kill switch (S0-4) | **Deferred by the product owner.** |
+| Tier-1 netns pre-flight; Linux probe; tier-1 sandbox run | **Need a Linux host.** Tests are written and skipped on macOS. |
+| Kill switch (S0-4, S1-8, S1-9) | **Deferred by the product owner.** `Sandbox.stop()` does a basic process-group teardown only. |
+| Tier-2 (nftables) enforcement | Not implemented; a tier-2 host is treated as tier 3 |
+| Build-phase network allowlist | Needs tier 1; builds on this Mac have unrestricted network (recorded in the provision record) |
 | Reference target survey (S0-8) | Needs the Calculator / Knowledge OS repo URLs |
 | Real-LLM runs (attacker, judge, DeepTeam, PyRIT, samples) | No API keys or model gateway on this machine; all wiring is model-agnostic and tested with scripted models |
 | Running the imported LangGraph examples | Third-party code that calls external APIs at import; it must run inside the sandbox with stubs (Sprint 1–2), not on the dev host |
