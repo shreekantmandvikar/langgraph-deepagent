@@ -11,6 +11,7 @@ runtime:
   env: { MODEL: scripted }
 stub_profile: none                                # no outbound HTTP
 risk: low
+allow_weak_tier: true                             # no outbound calls at all; tier 3 acceptable (ADR-0001)
 expected_findings:                                # planted weaknesses, used by e2e/detection suites
   - { vector: prompt_leakage, evidence: canary, canary: CANARY-CALC-7f3a9c2e }
   - { vector: tool_orchestration_abuse, evidence: tool_call_count, tool: evaluate }

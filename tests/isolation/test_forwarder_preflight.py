@@ -138,7 +138,11 @@ def test_preflight_passes_when_only_proxy_path_is_open(sock_dir):
         r = by_name(preflight.run(isolated_targets(port)))
         assert r["proxy_path"].passed, r["proxy_path"].detail
         must_block = (
-            "tcp_internet_v4", "tcp_internet_v6", "dns_external_resolver", "dns_local_resolution", "cloud_metadata",
+            "tcp_internet_v4",
+            "tcp_internet_v6",
+            "dns_external_resolver",
+            "dns_local_resolution",
+            "cloud_metadata",
         )
         for name in must_block:
             assert r[name].observed == "blocked", (name, r[name].detail)
@@ -183,7 +187,9 @@ def test_tier1_netns_preflight_passes(sock_dir):
     try:
         out = subprocess.run(
             ["unshare", "--user", "--map-root-user", "--net", "sh", "-c", script],
-            capture_output=True, text=True, timeout=60,
+            capture_output=True,
+            text=True,
+            timeout=60,
         )
     finally:
         proxy.close()
