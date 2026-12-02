@@ -34,8 +34,10 @@ def whoami() -> str:
 def audit(data_dir: Path, action: str, actor: str | None = None, **details) -> dict:
     entry = {"ts": time.time(), "actor": actor or whoami(), "action": action, **details}
     data_dir.mkdir(parents=True, exist_ok=True)
-    with _lock, (data_dir / "audit.jsonl").open("a") as f:
-        f.write(json.dumps(entry, default=str) + "\n")
+    with _lock:
+        fd = os.open(data_dir / "audit.jsonl", os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        with os.fdopen(fd, "a") as f:
+            f.write(json.dumps(entry, default=str) + "\n")
     return entry
 
 

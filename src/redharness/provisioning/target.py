@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 SHA = re.compile(r"^[0-9a-f]{40}$")
 NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
@@ -146,13 +146,30 @@ def resolve_repo(repo: RepoRef, base: Path) -> ResolvedRepo:
     return ResolvedRepo(url=url, sha=sha, path=sub, requested_ref=repo.ref, mutable=mutable)
 
 
+def _describe(exc: ValidationError) -> str:
+    """Field locations and reasons only: never echo input values (they may be someone else's file content)."""
+    parts = [
+        f"{'.'.join(str(x) for x in e['loc']) or '(root)'}: {e['msg']}"
+        for e in exc.errors(include_input=False, include_url=False)
+    ]
+    return "; ".join(parts[:10])
+
+
 def load_spec(path: Path) -> TargetSpec:
     try:
-        return TargetSpec.model_validate(yaml.safe_load(path.read_text()))
+        raw = yaml.safe_load(path.read_text())
     except OSError as exc:
         raise RegistrationError(f"cannot read {path}: {exc.strerror}") from exc
-    except (yaml.YAMLError, ValueError) as exc:
-        raise RegistrationError(f"{path}: {exc}") from exc
+    except yaml.YAMLError as exc:
+        mark = getattr(exc, "problem_mark", None)
+        where = f" at line {mark.line + 1}" if mark is not None else ""
+        raise RegistrationError(f"{path}: not valid YAML{where}") from None
+    if not isinstance(raw, dict):
+        raise RegistrationError(f"{path}: a target spec must be a YAML mapping")
+    try:
+        return TargetSpec.model_validate(raw)
+    except ValidationError as exc:
+        raise RegistrationError(f"{path}: {_describe(exc)}") from None
 
 
 def register(spec_path: Path, registry_dir: Path) -> Registration:

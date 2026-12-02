@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 import threading
 from collections.abc import Callable
@@ -37,13 +38,22 @@ class TraceBus:
         self._db = sqlite3.connect(data_dir / "redharness.sqlite", check_same_thread=False, isolation_level=None)
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.executescript(SCHEMA)
+        # transcripts hold attack content and target data: owner-only (security review SR-4)
+        for suffix in ("", "-wal", "-shm"):
+            f = data_dir / f"redharness.sqlite{suffix}"
+            if f.exists():
+                os.chmod(f, 0o600)
+        (data_dir / "runs").mkdir(exist_ok=True)
+        os.chmod(data_dir / "runs", 0o700)
         self._lock = threading.Lock()
         self._seq: dict[str, int] = {}
         self._subs: list[Subscriber] = []
 
     def run_dir(self, run_id: str) -> Path:
         d = self.data_dir / "runs" / run_id
-        d.mkdir(parents=True, exist_ok=True)
+        if not d.exists():
+            d.mkdir(parents=True, mode=0o700)
+            os.chmod(d, 0o700)
         return d
 
     def subscribe(self, fn: Subscriber) -> Callable[[], None]:
@@ -106,7 +116,8 @@ class TraceBus:
                     event.v,
                 ),
             )
-            with (self.run_dir(event.run_id) / "events.jsonl").open("a") as f:
+            fd = os.open(self.run_dir(event.run_id) / "events.jsonl", os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+            with os.fdopen(fd, "a") as f:
                 f.write(event.model_dump_json() + "\n")
         for fn in list(self._subs):
             try:

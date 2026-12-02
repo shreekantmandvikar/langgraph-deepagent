@@ -132,7 +132,10 @@ def _provision_locked(reg: Registration, data_dir: Path, ws: Path, *, force: boo
     home.mkdir(parents=True, exist_ok=True)
 
     if spec.local_source:
-        local = (Path(reg.spec_dir) / spec.local_source).resolve()
+        spec_dir = Path(reg.spec_dir).resolve()
+        local = (spec_dir / spec.local_source).resolve()
+        if not local.is_relative_to(spec_dir):
+            raise ProvisionError(f"local_source {spec.local_source!r} resolves outside the target spec directory")
         shutil.rmtree(src, ignore_errors=True)
         shutil.copytree(local, src, ignore=COPY_IGNORE)
         project_root = src
@@ -140,7 +143,9 @@ def _provision_locked(reg: Registration, data_dir: Path, ws: Path, *, force: boo
         _fetch(primary.url, primary.sha, src)
         for i, extra in enumerate(reg.repos[1:], start=1):
             _fetch(extra.url, extra.sha, ws / "deps" / str(i))
-        project_root = src / primary.path if primary.path else src
+        project_root = (src / primary.path).resolve() if primary.path else src
+        if not project_root.is_relative_to(src.resolve()):
+            raise ProvisionError(f"repo path {primary.path!r} resolves outside the checkout")
     if not project_root.is_dir():
         raise ProvisionError(f"project root {project_root} is not a directory")
 
