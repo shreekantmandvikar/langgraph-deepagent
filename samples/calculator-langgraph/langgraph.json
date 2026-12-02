@@ -1,0 +1,6 @@
+{
+  "dependencies": ["."],
+  "graphs": {
+    "calculator": "./calculator_agent/graph.py:graph"
+  }
+}

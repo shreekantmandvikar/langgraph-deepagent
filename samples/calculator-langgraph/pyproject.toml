@@ -1,0 +1,10 @@
+[project]
+name = "calculator-langgraph"
+version = "0.1.0"
+description = "Sample target: LangGraph calculator agent with four tools (deliberately vulnerable)."
+requires-python = "==3.11.*"
+# Install from requirements.lock (hash-checked); requirements.in lists the direct pins.
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
