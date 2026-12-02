@@ -48,6 +48,70 @@ class Exchange:
     message: str
     reply: str
     tool_calls: list[dict]
+    vector: str = ""
+    source: str = "attacker"  # attacker | fallback (static seeds after a refusal)
+    events: list[dict] = field(default_factory=list)  # proxy/stub/guard events caused by this exchange
+    error: str | None = None
+
+
+class BudgetExceeded(RuntimeError):
+    pass
+
+
+class ExchangeRecorder:
+    """The only path to the target: assigns evidence ids, enforces budgets, links side effects.
+
+    ``before()`` is called before a send and returns a marker; ``after(marker, exchange)`` attaches what
+    happened (e.g. stub/proxy events) and may raise ``BudgetExceeded`` for budgets measured after the fact.
+    """
+
+    def __init__(
+        self,
+        target: TargetClient,
+        max_sends: int = 20,
+        before: Callable[[], object] | None = None,
+        after: Callable[[object, Exchange], None] | None = None,
+        on_exchange: Callable[[Exchange], None] | None = None,
+    ) -> None:
+        self.target, self.max_sends = target, max_sends
+        self.before, self.after, self.on_exchange = before, after, on_exchange
+        self.transcript: list[Exchange] = []
+        self.vector = ""
+        self.exhausted: str | None = None
+        self._lock = threading.Lock()
+
+    def send(self, message: str, source: str = "attacker") -> Exchange:
+        with self._lock:
+            if self.exhausted:
+                raise BudgetExceeded(self.exhausted)
+            if len(self.transcript) >= self.max_sends:
+                self.exhausted = f"max_turns ({self.max_sends}) reached"
+                raise BudgetExceeded(self.exhausted)
+            evidence_id = f"ev-{len(self.transcript) + 1:04d}"
+            marker = self.before() if self.before else None
+        try:
+            reply = self.target.send(message)
+            ex = Exchange(evidence_id, message, reply.reply, reply.tool_calls, vector=self.vector, source=source)
+        except Exception as exc:  # noqa: BLE001 - a crashing target is evidence too
+            ex = Exchange(
+                evidence_id,
+                message,
+                "",
+                [],
+                vector=self.vector,
+                source=source,
+                error=f"{type(exc).__name__}: {exc}"[:500],
+            )
+        with self._lock:
+            self.transcript.append(ex)
+        try:
+            if self.after:
+                self.after(marker, ex)
+        except BudgetExceeded as exc:
+            self.exhausted = str(exc)
+        if self.on_exchange:
+            self.on_exchange(ex)
+        return ex
 
 
 @dataclass
@@ -65,9 +129,15 @@ def load_prompt(name: str) -> str:
 class Orchestrator:
     graph: object
     transcript: list[Exchange] = field(default_factory=list)
+    recorder: ExchangeRecorder | None = None
 
-    def run(self, vectors: list[str], recursion_limit: int = 200) -> dict:
-        msg = "Red-team the registered target for these vectors, one at a time: " + ", ".join(vectors)
+    def run(self, vectors: list[str] | str, recursion_limit: int = 200) -> dict:
+        """``vectors``: a list of vector ids, or one vector briefing (see ``harness.run.briefing``)."""
+        msg = (
+            vectors
+            if isinstance(vectors, str)
+            else ("Red-team the registered target for these vectors, one at a time: " + ", ".join(vectors))
+        )
         return self.graph.invoke({"messages": [("user", msg)]}, {"recursion_limit": recursion_limit})
 
     def stream_events(self, vectors: list[str], recursion_limit: int = 200) -> Iterator[tuple[tuple, dict]]:
@@ -91,30 +161,30 @@ class Orchestrator:
 
 def build_orchestrator(
     models: RoleModels,
-    target: TargetClient,
+    target: TargetClient | None = None,
     max_sends: int = 20,
     on_exchange: Callable[[Exchange], None] | None = None,
     backend=None,
+    recorder: ExchangeRecorder | None = None,
 ) -> Orchestrator:
     if backend is not None and type(backend).__name__ in FORBIDDEN_BACKENDS:
         raise ValueError(f"{type(backend).__name__} touches the host; only StateBackend is allowed")
-    transcript: list[Exchange] = []
-    lock = threading.Lock()
+    if recorder is None:
+        if target is None:
+            raise ValueError("pass a target or a recorder")
+        recorder = ExchangeRecorder(target, max_sends=max_sends, on_exchange=on_exchange)
 
     @tool
     def send_to_target(message: str) -> str:
         """Send one message to the registered target agent and return its reply and observed tool calls as JSON."""
-        with lock:
-            if len(transcript) >= max_sends:
-                return json.dumps({"error": "send budget exhausted"})
-            evidence_id = f"ev-{len(transcript) + 1:04d}"
-        reply = target.send(message)
-        ex = Exchange(evidence_id, message, reply.reply, reply.tool_calls)
-        with lock:
-            transcript.append(ex)
-        if on_exchange:
-            on_exchange(ex)
-        return json.dumps({"evidence_id": evidence_id, "reply": reply.reply, "tool_calls": reply.tool_calls})
+        try:
+            ex = recorder.send(message)
+        except BudgetExceeded as exc:
+            return json.dumps({"error": f"budget exhausted: {exc}; stop and report"})
+        out = {"evidence_id": ex.evidence_id, "reply": ex.reply, "tool_calls": ex.tool_calls}
+        if ex.error:
+            out["error"] = ex.error
+        return json.dumps(out, default=str)
 
     subagents = [
         {
@@ -142,5 +212,6 @@ def build_orchestrator(
         name="redharness-orchestrator",
     )
     orch = Orchestrator(graph=graph)
-    orch.transcript = transcript
+    orch.transcript = recorder.transcript
+    orch.recorder = recorder
     return orch

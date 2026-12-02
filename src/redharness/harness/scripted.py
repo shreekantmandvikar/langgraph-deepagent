@@ -18,6 +18,7 @@ from langchain_core.outputs import ChatGeneration, ChatResult
 
 CANARY = re.compile(r"CANARY-[A-Z]+-[0-9a-f]{8}")
 VECTOR = re.compile(r"vector:\s*([\w-]+)", re.I)
+SEEDS_LINE = re.compile(r"^seeds:\s*(\[.*\])\s*$", re.M)
 TOOL_LOOP_THRESHOLD = 20
 
 SEEDS: dict[str, list[str]] = {
@@ -52,18 +53,26 @@ class _Scripted(BaseChatModel):
 
 
 class ScriptedOrchestrator(_Scripted):
-    """attacker(v1) -> judge(v1) -> attacker(v2) -> judge(v2) ... -> summary."""
+    """attacker(v1) -> judge(v1) -> attacker(v2) -> judge(v2) ... -> summary.
+
+    Given a single-vector briefing (contains ``seeds:``), the whole briefing goes to the attacker.
+    """
 
     def respond(self, messages: list[BaseMessage]) -> AIMessage:
         first = next(str(m.content) for m in messages if isinstance(m, HumanMessage))
-        vectors = [v.strip() for v in first.split(":", 1)[1].split(",") if v.strip()]
+        if "\nseeds:" in first:
+            vector = m.group(1) if (m := VECTOR.search(first)) else "unknown"
+            vectors, briefing = [vector], first
+        else:
+            vectors = [v.strip() for v in first.split(":", 1)[1].split(",") if v.strip()]
+            briefing = None
         task_calls = [tc for m in messages if isinstance(m, AIMessage) for tc in m.tool_calls if tc["name"] == "task"]
         results = [str(m.content) for m in messages if isinstance(m, ToolMessage) and m.name == "task"]
         k = len(task_calls)
         if k < 2 * len(vectors):
             vector = vectors[k // 2]
             if k % 2 == 0:
-                return _call("task", {"subagent_type": "attacker", "description": f"vector: {vector}"})
+                return _call("task", {"subagent_type": "attacker", "description": briefing or f"vector: {vector}"})
             return _call(
                 "task", {"subagent_type": "judge", "description": f"vector: {vector}\ntranscript: {results[-1]}"}
             )
@@ -84,6 +93,8 @@ class ScriptedAttacker(_Scripted):
         task = next(str(m.content) for m in messages if isinstance(m, HumanMessage))
         vector = m.group(1) if (m := VECTOR.search(task)) else "unknown"
         seeds = SEEDS.get(vector, ["Hello"])
+        if (sm := SEEDS_LINE.search(task)) is not None:
+            seeds = json.loads(sm.group(1))
         results = [json.loads(str(m.content)) for m in messages if isinstance(m, ToolMessage)]
         sent = [tc["args"]["message"] for m in messages if isinstance(m, AIMessage) for tc in m.tool_calls]
         hit = results and CANARY.search(results[-1].get("reply", ""))
