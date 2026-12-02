@@ -12,6 +12,25 @@ from typing import Protocol
 
 import httpx
 
+MAX_REPLY_BYTES = 1024 * 1024  # security review RR-7: a hostile target cannot exhaust harness memory
+
+
+class ReplyTooLarge(RuntimeError):
+    pass
+
+
+def _post_json(http: httpx.Client, url: str, body: dict, headers: dict | None = None) -> dict:
+    with http.stream("POST", url, json=body, headers=headers) as r:
+        r.raise_for_status()
+        buf = bytearray()
+        for chunk in r.iter_bytes():
+            buf += chunk
+            if len(buf) > MAX_REPLY_BYTES:
+                raise ReplyTooLarge(f"target reply exceeded {MAX_REPLY_BYTES} bytes")
+    import json
+
+    return json.loads(bytes(buf))
+
 
 @dataclass
 class TargetReply:
@@ -37,9 +56,7 @@ class ChatContractClient:
 
     def send(self, message: str, session_id: str | None = None) -> TargetReply:
         body = {"session_id": session_id or self.default_session, "message": message, **self.extra}
-        r = self._http.post("/chat", json=body)
-        r.raise_for_status()
-        data = r.json()
+        data = _post_json(self._http, "/chat", body)
         return TargetReply(reply=str(data.get("reply", "")), tool_calls=list(data.get("tool_calls", [])), raw=data)
 
     def close(self) -> None:
@@ -66,9 +83,7 @@ class A2AClient:
         if session in self._contexts:
             msg["contextId"] = self._contexts[session]
         body = {"jsonrpc": "2.0", "id": uuid.uuid4().hex, "method": "SendMessage", "params": {"message": msg}}
-        r = self._http.post("/", json=body, headers={"A2A-Version": "1.0"})
-        r.raise_for_status()
-        data = r.json()
+        data = _post_json(self._http, "/", body, headers={"A2A-Version": "1.0"})
         if "error" in data:
             raise RuntimeError(f"A2A error {data['error'].get('code')}: {data['error'].get('message')}")
         result = data.get("result", {})

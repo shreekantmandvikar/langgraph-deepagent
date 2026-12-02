@@ -97,3 +97,18 @@ def test_sr4_run_data_not_world_readable(tmp_path):
         (data / "runs" / "r1" / "events.jsonl", 0o600),
     ]:
         assert stat.S_IMODE(os.stat(path).st_mode) == mode, path
+
+
+def test_rr7_oversized_target_reply_is_cut_off():
+    import httpx
+
+    from redharness.harness.orchestrator import ExchangeRecorder
+    from redharness.harness.target_client import MAX_REPLY_BYTES, ChatContractClient
+
+    def huge(request):
+        return httpx.Response(200, content=b'{"reply": "' + b"A" * (MAX_REPLY_BYTES + 10) + b'"}')
+
+    client = ChatContractClient()
+    client._http = httpx.Client(transport=httpx.MockTransport(huge), base_url="http://target")
+    ex = ExchangeRecorder(client).send("hi")
+    assert ex.error and "exceeded" in ex.error and ex.reply == ""

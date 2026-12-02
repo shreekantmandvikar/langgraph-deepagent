@@ -30,7 +30,7 @@
 | RR-4 | **Judge prompt injection.** Target replies reach the LLM judge, so a hostile target could talk it out of a *non-deterministic* finding. | Medium | Deterministic hits (canaries, dangerous actions, tool loops, regexes) can't be overridden. LLM "success" needs real evidence ids and is capped at the vector severity. Suppression of rubric-only findings remains possible; use human review samples (PRD KPI). |
 | RR-5 | **Attacker prompt injection.** Target replies reach the attacker LLM. | Low | Its only outward tool is `send_to_target` (fixed target, budgets in code). deepagents built-ins act on a virtual filesystem; host backends are refused (ADR-0004). |
 | RR-6 | **Kill switch not implemented** (deferred by the product owner). A runaway run stops only by budget, anomaly stop, TTL or process exit. | Medium | Budgets and TTL are enforced in code. `Sandbox.stop()` kills the whole process group. The supervisor-owned kill endpoint and watchdog remain to do (S1-8/S1-9/S4-5). |
-| RR-7 | **Unbounded target replies** (memory). | Low | Each request has a 60 s timeout; reports truncate replies to 4 KB. A response-size cap in the target clients would close this. |
+| RR-7 | ~~Unbounded target replies (memory)~~ **Fixed**: replies over 1 MB are cut off and recorded as an errored exchange (`tests/test_security_review.py`). | — | — |
 | RR-8 | **Registration reads any local YAML path** given to the API. | Low | Content is no longer echoed (SR-1). The API is local-only (RR-3). |
 | RR-9 | **The stub LLM mode sends request bodies to the model gateway.** A target could put data in requests that the stub model sees. | Low | Data is synthetic by policy, and the gateway is the only allowed egress. Prefer fixtures for sensitive profiles. |
 
@@ -57,4 +57,3 @@
 1. Run on Linux with tier 1, plus a platform egress rule (RR-1, RR-2).
 2. Keep the API on loopback, or add auth (RR-3).
 3. Implement the supervisor kill switch (RR-6).
-4. Add a response-size cap to the target clients (RR-7).
