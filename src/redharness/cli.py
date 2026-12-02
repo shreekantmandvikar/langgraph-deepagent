@@ -13,7 +13,6 @@ from redharness import __version__
 
 # not-yet-implemented command -> ticket that implements it
 COMMANDS: dict[str, str] = {
-    "provision": "S1-4",
     "discover": "S2-8",
     "run": "S3-8",
     "kill": "S1-8",
@@ -34,6 +33,9 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("probe", help="report which isolation tier this host can enforce (JSON)")
     reg = sub.add_parser("register", help="register a target from its target.yaml (refs resolved to SHAs)")
     reg.add_argument("spec", help="path to target.yaml")
+    prov = sub.add_parser("provision", help="fetch the registered SHA, build the target venv, install with hashes")
+    prov.add_argument("name")
+    prov.add_argument("--force", action="store_true", help="rebuild even if already provisioned")
 
     ex = sub.add_parser("examples", help="list / import example agents from a git repo (default: langgraph/examples)")
     ex_sub = ex.add_subparsers(dest="examples_cmd", metavar="ACTION", required=True)
@@ -80,6 +82,22 @@ def _register(ns: argparse.Namespace) -> int:
             indent=2,
         )
     )
+    return 0
+
+
+def _provision(ns: argparse.Namespace) -> int:
+    from redharness.config import Settings
+    from redharness.provisioning.build import ProvisionError, provision
+    from redharness.provisioning.target import RegistrationError, load_registration
+
+    settings = Settings.from_env()
+    try:
+        reg = load_registration(ns.name, settings.data_dir / "targets")
+        rec = provision(reg, settings.data_dir, force=ns.force)
+    except (RegistrationError, ProvisionError) as exc:
+        print(f"redteam provision: {exc}", file=sys.stderr)
+        return 1
+    print(rec.model_dump_json(indent=2))
     return 0
 
 
@@ -133,6 +151,8 @@ def main(argv: list[str] | None = None) -> int:
         return _examples(ns)
     if ns.command == "register":
         return _register(ns)
+    if ns.command == "provision":
+        return _provision(ns)
     if ns.command == "probe":
         from redharness.supervisor.probe import probe
 
