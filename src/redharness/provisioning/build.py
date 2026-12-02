@@ -14,6 +14,7 @@ Rules (PRD "Provisioning"):
 
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import os
 import re
@@ -107,8 +108,19 @@ def _drop_privileges():  # pragma: no cover - only when the supervisor runs as r
 
 
 def provision(reg: Registration, data_dir: Path, *, force: bool = False, timeout: int = 1800) -> ProvisionRecord:
+    """Concurrency-safe: one build per workspace at a time (file lock); later callers reuse the record."""
+    ws = data_dir / "workspaces" / reg.name / reg.primary.sha[:12]
+    ws.parent.mkdir(parents=True, exist_ok=True)
+    with open(ws.parent / f".{ws.name}.lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            return _provision_locked(reg, data_dir, ws, force=force, timeout=timeout)
+        finally:
+            fcntl.flock(lock, fcntl.LOCK_UN)
+
+
+def _provision_locked(reg: Registration, data_dir: Path, ws: Path, *, force: bool, timeout: int) -> ProvisionRecord:
     spec, primary = reg.spec, reg.primary
-    ws = data_dir / "workspaces" / reg.name / primary.sha[:12]
     record_path = ws / "provision.json"
     if record_path.exists() and not force:
         return ProvisionRecord.model_validate_json(record_path.read_text())

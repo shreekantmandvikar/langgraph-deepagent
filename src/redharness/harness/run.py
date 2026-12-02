@@ -220,7 +220,12 @@ class RunService:
                 report["refusal"] = str(exc)
                 self._emit(run_id, "system", "system", event="run_refused", reason=str(exc))
                 return result
-            report["isolation"] = {"tier": box.tier, "note": box.tier_note, "preflight": box.preflight_result}
+            report["isolation"] = {
+                "tier": box.tier,
+                "note": box.tier_note,
+                "preflight": box.preflight_result,
+                "run_dir": str(box.run_dir),
+            }
             self._emit(
                 run_id,
                 "system",
