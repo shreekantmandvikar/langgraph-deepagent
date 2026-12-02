@@ -20,19 +20,37 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import secrets
 import threading
 import time
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError
 
 from redharness.config import Settings
 from redharness.trace.bus import TraceBus
 from redharness.trace.events import Event
+
+RUN_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,80}$")
+TARGET_NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
+
+
+def check_run_id(run_id: str) -> str:
+    """Run ids become path components: reject anything that could traverse (S5-8)."""
+    if not RUN_ID.match(run_id):
+        raise HTTPException(400, "invalid run id")
+    return run_id
+
+
+def check_name(name: str) -> str:
+    if not TARGET_NAME.match(name):
+        raise HTTPException(400, "invalid target name")
+    return name
+
 
 TERMINAL = {"completed", "refused", "paused", "stopped_budget", "stopped_anomaly", "stopped_critical", "error"}
 UI_DIST = Path(__file__).resolve().parents[3] / "ui" / "dist"
@@ -102,6 +120,7 @@ def create_app(settings: Settings | None = None, bus: TraceBus | None = None) ->
 
     @app.post("/api/targets/{name}/provision")
     def provision_target(name: str, body: ProvisionBody | None = None) -> dict:
+        check_name(name)
         from redharness.provisioning.build import ProvisionError, provision
         from redharness.provisioning.target import RegistrationError, load_registration
 
@@ -115,6 +134,7 @@ def create_app(settings: Settings | None = None, bus: TraceBus | None = None) ->
 
     @app.post("/api/targets/{name}/discover")
     def discover_target(name: str, body: DiscoverBody) -> dict:
+        check_name(name)
         from redharness.provisioning.build import provision
         from redharness.provisioning.start import detect_start
         from redharness.provisioning.target import RegistrationError, load_registration
@@ -172,6 +192,7 @@ def create_app(settings: Settings | None = None, bus: TraceBus | None = None) ->
 
     @app.get("/api/runs/{run_id}")
     def get_run(run_id: str) -> dict:
+        check_run_id(run_id)
         run = bus.run(run_id)
         if not run:
             raise HTTPException(404, "no such run")
@@ -179,13 +200,25 @@ def create_app(settings: Settings | None = None, bus: TraceBus | None = None) ->
 
     @app.get("/api/runs/{run_id}/report")
     def get_report(run_id: str) -> dict:
-        path = settings.data_dir / "runs" / run_id / "report.json"
+        path = settings.data_dir / "runs" / check_run_id(run_id) / "report.json"
         if not path.exists():
             raise HTTPException(404, "report not ready")
         return json.loads(path.read_text())
 
+    @app.get("/api/runs/{run_id}/report.html", response_class=HTMLResponse)
+    def get_report_html(run_id: str) -> HTMLResponse:
+        from redharness.reports.html import render
+
+        path = settings.data_dir / "runs" / check_run_id(run_id) / "report.json"
+        if not path.exists():
+            raise HTTPException(404, "report not ready")
+        # untrusted content is escaped by the renderer; CSP forbids scripts and remote loads anyway
+        return HTMLResponse(render(json.loads(path.read_text())),
+                            headers={"content-security-policy": "default-src 'none'; style-src 'unsafe-inline'"})
+
     @app.get("/api/runs/{run_id}/events")
     async def events(run_id: str, request: Request, after: int | None = None) -> StreamingResponse:
+        check_run_id(run_id)
         if not bus.run(run_id):
             raise HTTPException(404, "no such run")
         last = after if after is not None else int(request.headers.get("last-event-id", "0") or 0)
@@ -218,6 +251,8 @@ def create_app(settings: Settings | None = None, bus: TraceBus | None = None) ->
 
         @app.get("/{path:path}", include_in_schema=False)
         def ui(path: str) -> FileResponse:
+            if path.startswith("api/") or path == "api":
+                raise HTTPException(404, "not found")  # unknown API paths never fall through to the UI
             return FileResponse(UI_DIST / "index.html")
 
     app.state.bus, app.state.threads = bus, threads

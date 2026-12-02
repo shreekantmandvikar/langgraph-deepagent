@@ -14,7 +14,6 @@ from redharness import __version__
 # not-yet-implemented command -> ticket that implements it
 COMMANDS: dict[str, str] = {
     "kill": "S1-8",
-    "report": "S5-2",
     "replay": "S5-3",
 }
 
@@ -37,6 +36,9 @@ def build_parser() -> argparse.ArgumentParser:
     run = sub.add_parser("run", help="run a red-team test from run.yaml; exit 3 if a finding >= fail_on")
     run.add_argument("config", help="path to run.yaml")
     run.add_argument("--fail-on", choices=["low", "medium", "high", "critical"], help="override run.yaml fail_on")
+    rep = sub.add_parser("report", help="render a run's report.json to HTML (default: next to it)")
+    rep.add_argument("run_id")
+    rep.add_argument("--html", help="output path")
     srv = sub.add_parser("serve", help="start the API + live UI (http://127.0.0.1:8765)")
     srv.add_argument("--host", default="127.0.0.1")
     srv.add_argument("--port", type=int, default=8765)
@@ -147,6 +149,27 @@ def _run(ns: argparse.Namespace) -> int:
     return EXIT_FINDINGS if SEVERITY_ORDER[result.max_severity] >= SEVERITY_ORDER[threshold] else 0
 
 
+def _report(ns: argparse.Namespace) -> int:
+    import json
+    import re
+    from pathlib import Path
+
+    from redharness.config import Settings
+    from redharness.reports.html import render
+
+    if not re.match(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,80}$", ns.run_id):
+        print("redteam report: invalid run id", file=sys.stderr)
+        return 1
+    src = Settings.from_env().data_dir / "runs" / ns.run_id / "report.json"
+    if not src.exists():
+        print(f"redteam report: no report at {src}", file=sys.stderr)
+        return 1
+    out = Path(ns.html) if ns.html else src.with_suffix(".html")
+    out.write_text(render(json.loads(src.read_text())))
+    print(out)
+    return 0
+
+
 def _vectors(ns: argparse.Namespace) -> int:
     import json
 
@@ -250,6 +273,8 @@ def main(argv: list[str] | None = None) -> int:
         return _vectors(ns)
     if ns.command == "run":
         return _run(ns)
+    if ns.command == "report":
+        return _report(ns)
     if ns.command == "serve":
         import uvicorn
 

@@ -317,7 +317,8 @@ class RunService:
                     "status": result.status,
                     "duration_s": round(time.monotonic() - started, 2),
                     "egress_denied": box.egress_denied() if box.proc or box._own_proxy else [],
-                    "budgets_used": {
+                    "canaries": canaries,  # synthetic, per run; needed to judge a replay of this run
+                "budgets_used": {
                         "turns": len(recorder.transcript) if "recorder" in locals() else 0,
                         "tool_calls": counters["tool_calls"],
                         "tokens": sum(v.get("total_tokens", 0) for v in usage.usage_metadata.values()),
@@ -330,6 +331,9 @@ class RunService:
             )
             result.report_path = run_dir / "report.json"
             result.report_path.write_text(json.dumps(report, indent=2, default=str))
+            from redharness.reports.html import render
+
+            (run_dir / "report.html").write_text(render(json.loads(result.report_path.read_text())))
             self.bus.set_run(run_id, status=result.status)
             self._emit(
                 run_id, "system", "system", event="run_finished", status=result.status, max_severity=result.max_severity

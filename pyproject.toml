@@ -66,3 +66,4 @@ ignore = ["S101"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S603", "S607"]   # tests run fixed local commands
+"src/redharness/reports/html.py" = ["E501"]   # HTML/CSS template

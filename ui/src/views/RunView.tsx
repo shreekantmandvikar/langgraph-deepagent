@@ -80,7 +80,8 @@ export function RunView({ runId }: { runId: string }) {
         </div>
         <div className="row gap">
           <span className={`dot ${live && connected ? "on" : ""}`} title={connected ? "live" : "not connected"} />
-          <a className="button ghost" href={`/api/runs/${runId}/report`} target="_blank" rel="noreferrer">report.json</a>
+          <a className="button ghost" href={`/api/runs/${runId}/report.html`} target="_blank" rel="noreferrer">Report</a>
+          <a className="button ghost" href={`/api/runs/${runId}/report`} target="_blank" rel="noreferrer">JSON</a>
         </div>
       </div>
 
