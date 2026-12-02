@@ -1,0 +1,7 @@
+# Direct dependencies, exact pins. Lock with hashes: `make samples-lock` (repo root).
+google-adk==2.15.1
+google-genai==2.34.0
+fastapi==0.165.0
+uvicorn==0.55.0
+httpx==0.29.0
+pytest==9.2.0
