@@ -28,7 +28,27 @@ make test     # creates .venv from uv.lock (Python 3.11) and runs pytest
 make lint     # ruff
 ```
 
-Expected: `17 passed`, `All checks passed!`. The `redteam` CLI is then available as `uv run redteam --version`.
+Expected: `57 passed, 3 skipped` (2 tests need Linux, 1 needs network) and `All checks passed!`. The `redteam` CLI
+is then available as `uv run redteam --version`.
+
+`make samples-test` (step 4) must run once before `make test`: the end-to-end tests start the calculator sample from
+its own `.venv`. Without it they are skipped.
+
+Useful commands:
+
+```sh
+uv run redteam probe                     # which isolation tier this host can enforce (macOS: tier 3)
+uv run python -I src/redharness/supervisor/preflight.py   # pre-flight egress check (fails on an unisolated host, as it should)
+
+# Pull example agents from langgraph/examples dynamically (pinned to a SHA; code is converted, never executed)
+uv run redteam examples list                                   # live catalogue
+uv run redteam examples import --from-file targets/examples/langgraph-examples.yaml
+uv run redteam examples import customer-support --graph customer-support=part_4_graph
+uv run redteam examples import --match rag --limit 2
+# output: $REDTEAM_DATA_DIR/imported/<name>/ (default ./data/imported, git-ignored)
+
+RUN_NETWORK_TESTS=1 uv run --frozen pytest -q tests/test_examples_import.py -k live   # live GitHub import test
+```
 
 ## 4. Sample target agents (`samples/`)
 
@@ -85,6 +105,11 @@ Never put keys in the repo. Export them in your shell or use a git-ignored `.env
 
 ## 7. Known limits on a laptop
 
+- PyRIT writes an empty `logs.txt` under `~/Library/Application Support/dbdata` on macOS when imported. On Linux the
+  harness redirects it to `$REDTEAM_DATA_DIR/pyrit`.
+- DeepTeam and DeepEval telemetry is forced off by `redharness.catalogue.deepteam_adapter`. Never `import deepteam`
+  directly, because the raw import phones home.
+
 - The sandbox isolation tiers (user/net/pid namespaces, nftables) are Linux-only. They can't be exercised on macOS, and the
   project doesn't use Docker, so tickets S0-2..S0-4 need a Linux host or VM that matches the deployment platform.
 - The repo path may contain spaces. The Makefile quotes paths, and your own scripts should too.
@@ -96,6 +121,8 @@ Never put keys in the repo. Export them in your shell or use a git-ignored `.env
 | `prd_red_team.md` | Product requirements |
 | `.claude/tasks/00-overview.md`, `01`–`06` | Sprint plan and tickets |
 | `CLAUDE.md` | Working rules for Claude Code in this repo |
-| `src/redharness/` | Harness package (scaffold, Sprint 0) |
+| `src/redharness/` | Harness package: probe, forwarder, pre-flight, orchestrator, DeepTeam/PyRIT adapters, example importer |
+| `docs/adr/` | Decision records 0001–0002, 0004–0007 (what was verified, and why) |
+| `prompts/` | Versioned orchestrator / attacker / judge prompts |
 | `samples/` | Four deliberately vulnerable sample agents |
 | `TESTING.md` | What was tested and the results |

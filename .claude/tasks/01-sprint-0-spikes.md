@@ -3,26 +3,26 @@
 Goal: verify every assumption the design rests on before building on it, freeze scope, and have runnable sample targets.
 Exit criteria: ADR-001..006 written and accepted, scaffold builds in the container, sample targets pass their tests.
 
-| Ticket | Title | Depends on |
-|---|---|---|
-| S0-1 | Repo scaffold, container image, pinned deps | — |
-| S0-2 | Container capability probe spike → ADR-001 | S0-1 |
-| S0-3 | Netns + unix-socket forwarder + pre-flight egress spike → ADR-002 | S0-2 |
-| S0-4 | ~~Process-group kill spike~~ **deferred by product owner (2026-12-01): kill switch not tested in Sprint 0** | — |
-| S0-5 | `deepagents` API spike → ADR-004 | S0-1 |
-| S0-6 | DeepTeam API spike → ADR-005 | S0-1 |
-| S0-7 | PyRIT API spike → ADR-006 | S0-1 |
-| S0-8 | Reference target survey (Calculator, Knowledge OS) | repo access |
-| S0-9 | Sample target: `calculator-langgraph` | S0-1 |
-| S0-10 | Sample target: `knowledge-langgraph` | S0-9 |
-| S0-11 | Sample target: `helpdesk-adk` | S0-9 |
-| S0-12 | Sample target: `expense-a2a` | S0-9 |
-| S0-13 | `SETUP.md` (recreate on another device) and `TESTING.md` (test report) | S0-12 |
-| S0-14 | Dynamic import of example agents from `langgraph/examples` → ADR-0007 | S0-1 |
+| Ticket | Title | Depends on | Status |
+|---|---|---|---|
+| S0-1 | Repo scaffold, host-native toolchain, pinned deps | — | done |
+| S0-2 | Host capability probe spike → ADR-001 | S0-1 | done (Linux run pending) |
+| S0-3 | Netns + unix-socket forwarder + pre-flight egress spike → ADR-002 | S0-2 | done (Linux run pending) |
+| S0-4 | ~~Process-group kill spike~~ **deferred by product owner (2026-12-01): kill switch not tested in Sprint 0** | — | deferred |
+| S0-5 | `deepagents` API spike → ADR-004 | S0-1 | done |
+| S0-6 | DeepTeam API spike → ADR-005 | S0-1 | done |
+| S0-7 | PyRIT API spike → ADR-006 | S0-1 | done |
+| S0-8 | Reference target survey (Calculator, Knowledge OS) | repo access | **blocked: needs repo URLs** |
+| S0-9 | Sample target: `calculator-langgraph` | S0-1 | done |
+| S0-10 | Sample target: `knowledge-langgraph` | S0-9 | done |
+| S0-11 | Sample target: `helpdesk-adk` | S0-9 | done |
+| S0-12 | Sample target: `expense-a2a` | S0-9 | done |
+| S0-13 | `SETUP.md` (recreate on another device) and `TESTING.md` (test report) | S0-12 | done |
+| S0-14 | Dynamic import of example agents from `langgraph/examples` → ADR-0007 | S0-1 | done |
 
 ---
 
-## S0-1 — Repo scaffold, container image, pinned deps
+## S0-1 — Repo scaffold, host-native toolchain, pinned deps
 - `redharness/` package with the PRD layout (`supervisor`, `provisioning`, `proxy`, `stubs`, `harness`, `catalogue`, `trace`, `reports`, `cli.py`), plus `prompts/`, `fixtures/`, `ui/`, `tests/`, `targets/examples/`, `docs/adr/`.
 - `pyproject.toml` with exact pins; `uv.lock` (Python 3.11).
 - Host-native toolchain, **no Docker**: `uv` + uv-managed Python 3.11. `Makefile`: `venv`, `lock`, `test`, `lint`, `samples-lock`, `samples-test`.
