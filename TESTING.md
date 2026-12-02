@@ -1,4 +1,4 @@
-# Testing report: Sprints 0–4
+# Testing report: Sprints 0–5
 
 Last run: 2026-12-01. Host: macOS 26.6.2 (arm64), uv 0.13.11, Python 3.11.18 (uv-managed). No Docker.
 
@@ -6,7 +6,7 @@ Last run: 2026-12-01. Host: macOS 26.6.2 (arm64), uv 0.13.11, Python 3.11.18 (uv
 
 | Suite | Command | Result |
 |---|---|---|
-| Harness (all) | `make test` | **152 passed, 4 skipped** |
+| Harness (all) | `make test` | **165 passed, 4 skipped** (3 Linux-only, 1 network) |
 | UI (vitest, event reducer) | `make ui-test` | **3 passed** |
 | UI build (tsc + vite) | `make ui` | **pass** |
 | Harness network test (GitHub import) | `RUN_NETWORK_TESTS=1 uv run pytest -k live` | **1 passed** |
@@ -17,7 +17,7 @@ Last run: 2026-12-01. Host: macOS 26.6.2 (arm64), uv 0.13.11, Python 3.11.18 (uv
 | expense-a2a | `make samples-test` | **7 passed** |
 | Live smoke tests (real processes) | manual, see below | **pass** |
 
-**Total: 195 automated tests passing** (152 harness + 1 network + 39 samples + 3 UI). Two Linux-only release-gate tests are written but skipped on macOS (see "Not
+**Total: 208 automated tests passing** (165 harness + 1 network + 39 samples + 3 UI). Two Linux-only release-gate tests are written but skipped on macOS (see "Not
 tested yet"). Each sample is installed from its hashed lockfile (`--require-hashes`) into its own venv before it is
 tested.
 
@@ -45,6 +45,11 @@ tested.
 | Judge (evidence-first) | 6 | S3-6 |
 | Full runs on real samples (CLI, budgets, refusal, policy) | 6 | S3-7..S3-9 |
 | API + SSE (backfill, resume, latency) + anomaly stop | 5 | S4-1, S4-6 |
+| HTML report (escaping, evidence links) + API path validation | 3 | S5-2 |
+| Replay (identical stubs + event sequence) and compare across versions | 2 | S5-1/S5-3/S5-4 |
+| Concurrency (parallel runs isolated) | 1 | S5-5 |
+| Audit, retention, delete, metrics | 4 | S5-6/S5-7 |
+| Security-review regressions | 5 | S5-8 |
 
 ## What each part proves
 
@@ -206,6 +211,37 @@ Automated full runs, with the sandbox and stubs, scripted role models and real s
   - the conversation timeline with the leaked canary and the collapsed 30 tool calls.
 - **Through the server:** the UI is served at `/`, deep links work, and assets load.
 
+## Sprint 5 results
+- **Report:** a self-contained HTML report with findings linked to the cited exchange. Hostile markup in replies
+  (`<script>`, `<img onerror>`) is escaped, and it's served with a no-script CSP.
+- **Replay gate (PRD):** replaying a knowledge run gives **byte-identical stub responses** and the **same event
+  sequence**, with no replay misses.
+- **Regression flow:**
+  - Built a versioned calculator repo, v1 leaky and v2 fixed, then ran against v1.
+  - Re-registered at v2 and replayed: `compare` reports `prompt_leakage` as **fixed**, and
+    `tool_orchestration_abuse` as unchanged.
+  - The reversed comparison exits 3 as a regression.
+- **Concurrency gate:**
+  - Three parallel runs of a never-built target all complete.
+  - Each has its own canary, seen only in its own stub log and its own exfil event, plus its own run dir (sockets,
+    proxy, CA) and its own events.
+  - The target is built once, thanks to the file lock.
+- **Operations:**
+  - The audit log records registration, provisioning, runs, replays and deletions with the actor (CLI user or API
+    client).
+  - Retention removes only expired runs, and its dry run deletes nothing.
+  - Metrics and alerts flag pre-flight failures, errored runs and egress attempts.
+- **Security review** (`docs/security-review.md`): **5 issues found and fixed with regression tests**.
+  - Spec errors echoed file content through the API.
+  - `local_source` could escape the spec dir.
+  - A repo `path` could escape the checkout (so the install ran in an arbitrary dir).
+  - Run data was world-readable.
+  - Target replies were unbounded.
+
+  The path-traversal and UI catch-all fixes from S5-2 are recorded there too. Residual risks are listed: the tier-3
+  same uid and unrestricted build network (both need Linux), the unauthenticated API (loopback only), and judge
+  prompt injection on non-deterministic findings.
+
 ## Problems found and fixed
 
 | Area | Problem | Fix |
@@ -228,6 +264,11 @@ Automated full runs, with the sandbox and stubs, scripted role models and real s
 | S2-8 discovery | IDs like `u-bob` weren't templated | id heuristic covers short prefixed ids |
 | S4-1 API | Registering a missing `target.yaml` raised a bare `FileNotFoundError` (HTTP 500) | mapped to `RegistrationError` (HTTP 400) |
 | S4-1 trace bus | SQLite reads from API threads weren't serialised with writes | reads take the bus lock |
+| S5-2 API | Unknown `/api/*` paths fell through to the UI catch-all (200) | 404 for anything under `api/` |
+| S5-2 report | Backslash inside an f-string expression (syntax error on Python 3.11) | helper function |
+| S5-3 replay | Replay mode didn't re-emit response-derived events (poison served), so the sequences differed | derived events recorded with each response and re-emitted |
+| S5-5 provisioning | Parallel runs of an unbuilt target raced on the same workspace | per-workspace file lock |
+| S5-8 security | SR-1..SR-4, RR-7 (see `docs/security-review.md`) | fixed with regression tests |
 
 ## Not tested yet (and why)
 | Item | Reason |

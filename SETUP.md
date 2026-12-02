@@ -60,6 +60,10 @@ uv run redteam run targets/runs/calculator.yaml       # full run; exit 3 = findi
 # results: $REDTEAM_DATA_DIR/runs/<run_id>/{report.json,events.jsonl,stubs.jsonl}, events also in redharness.sqlite
 ```
 
+After a fix: `uv run redteam replay <run_id>` then `uv run redteam compare <run_id> <replay_id>` (exit 3 on regressions).
+Reports: `uv run redteam report <run_id>` (HTML). Operations: `redteam metrics`, `redteam retention --days 90 --dry-run`,
+`redteam delete-run <run_id>`; audit log at `$REDTEAM_DATA_DIR/audit.jsonl`. Full walkthrough: `docs/operator-guide.md`.
+
 To use real models set `models:` in the run file (or `REDTEAM_MODEL_ORCHESTRATOR|ATTACKER|JUDGE`) to
 `anthropic:<model-id>`, with `ANTHROPIC_API_KEY` or `REDTEAM_MODEL_GATEWAY_URL`.
 
@@ -151,3 +155,6 @@ Never put keys in the repo. Export them in your shell or use a git-ignored `.env
 | `prompts/` | Versioned orchestrator / attacker / judge prompts |
 | `samples/` | Four deliberately vulnerable sample agents |
 | `TESTING.md` | What was tested and the results |
+| `docs/operator-guide.md` | How to register, stub, attack, run, read reports, replay, CI, operations |
+| `docs/security-review.md` | Harness security review: fixed findings and residual risks |
+| `architecture.md` | Technical architecture (product owner) |

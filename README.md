@@ -5,11 +5,19 @@ sandbox with its downstream APIs stubbed and all other egress blocked, attacks i
 streams every message, tool call and verdict to a live UI. See `prd_red_team.md` for requirements and `.claude/tasks/`
 for the sprint plan.
 
-Status: **Sprint 0 complete** except S0-8 (needs reference repo URLs) and S0-4 (kill switch, deferred). Linux
-isolation runs are pending a Linux host. Decisions: `docs/adr/`.
+Status: **Sprints 0–5 implemented** on a macOS dev host (tier-3 isolation). Not done: the kill switch (deferred by
+the product owner), tier-1/2 enforcement runs (need a Linux host), the survey of the real reference repos (need URLs),
+and real-LLM runs (need a model gateway or keys). Decisions: `docs/adr/`.
 
 - **Set up on a new machine:** [`SETUP.md`](SETUP.md)
 - **Test results:** [`TESTING.md`](TESTING.md)
+- **Using it:** [`docs/operator-guide.md`](docs/operator-guide.md) · **Security:** [`docs/security-review.md`](docs/security-review.md) · **Architecture:** [`architecture.md`](architecture.md)
+
+```sh
+make test && make ui && uv run redteam register samples/calculator-langgraph/target.yaml
+uv run redteam run targets/runs/calculator.yaml     # findings with evidence; report in $REDTEAM_DATA_DIR/runs/<id>/
+make serve                                          # live UI on http://127.0.0.1:8765
+```
 
 ## Quick start
 
