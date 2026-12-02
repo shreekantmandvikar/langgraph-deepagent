@@ -1,0 +1,53 @@
+[project]
+name = "redharness"
+version = "0.0.1"
+description = "Red-team and adversarial testing harness for AI agents."
+readme = "README.md"
+requires-python = "==3.11.*"
+# Exact pins for direct dependencies; transitive pins live in uv.lock.
+# Library deps for the orchestrator (deepagents, deepteam, pyrit) are added by
+# their spike tickets (S0-5..S0-7) once their APIs are verified.
+dependencies = [
+    "fastapi==0.165.0",
+    "uvicorn==0.55.0",
+    "pydantic==2.14.4",
+    "httpx==0.29.0",
+    "pyyaml==6.0.4",
+]
+
+[project.scripts]
+redteam = "redharness.cli:main"
+
+[dependency-groups]
+dev = [
+    "pytest==9.2.0",
+    "pytest-asyncio==1.5.0",
+    "ruff==0.17.6",
+]
+
+[build-system]
+requires = ["hatchling==1.33.0"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/redharness"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+markers = [
+    "isolation: release gate - sandbox egress and channel isolation",
+    "killswitch: release gate - teardown of hostile targets",
+    "detection: release gate - canary / forbidden call / poison detection",
+    "requires_linux: needs Linux namespaces; run inside the container",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+extend-exclude = ["samples"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S"]
+ignore = ["S101"]

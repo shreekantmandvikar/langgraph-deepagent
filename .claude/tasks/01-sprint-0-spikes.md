@@ -22,15 +22,18 @@ Exit criteria: ADR-001..006 written and accepted, scaffold builds in the contain
 
 ## S0-1 — Repo scaffold, container image, pinned deps
 - `redharness/` package with the PRD layout (`supervisor`, `provisioning`, `proxy`, `stubs`, `harness`, `catalogue`, `trace`, `reports`, `cli.py`), plus `prompts/`, `fixtures/`, `ui/`, `tests/`, `targets/examples/`, `docs/adr/`.
-- `pyproject.toml` with exact pins; `uv.lock` generated inside the container (Python 3.11).
-- `Dockerfile`: python 3.11-slim, `uv`, `util-linux` (unshare), `nftables`, `iproute2`; non-root `harness` user; separate `target` uid reserved.
-- `Makefile`: `image`, `lock`, `test`, `shell`, `probe` — all run in the container (host is macOS).
+- `pyproject.toml` with exact pins; `uv.lock` (Python 3.11).
+- Host-native toolchain, **no Docker**: `uv` + uv-managed Python 3.11. `Makefile`: `venv`, `lock`, `test`, `lint`, `samples-lock`, `samples-test`.
 - Settings via env: `REDTEAM_MODEL_*`, `REDTEAM_DATA_DIR`. No model hard-coded.
-- **AC:** `make image && make test` passes; `redteam --version` works in the container.
+- **AC:** `make test` and `make lint` pass; `redteam --version` works.
+
+> **Blocked on a Linux host (S0-2..S0-4).** Docker is not used in this project and the dev host is macOS, which has no
+> user/net/pid namespaces or nftables. These spikes need a Linux machine or VM representative of the deployment
+> platform. Product owner to decide where they run.
 
 ## S0-2 — Capability probe → ADR-001
 - Script `redharness.supervisor.probe` that reports: unprivileged userns (`unshare --user --map-root-user`), netns (`--net`), pidns, `CAP_NET_ADMIN`, nft/iptables usability, seccomp mode, cgroup v2 writability.
-- Run it under (a) default `docker run`, (b) `--cap-add NET_ADMIN`, (c) `--security-opt seccomp=unconfined`, (d) the target platform if reachable.
+- Run it on the deployment platform (and any Linux dev host) with its default settings and with each extra permission we might request (`CAP_NET_ADMIN`, relaxed seccomp).
 - **ADR-001:** which tier each config yields, minimum flags we ask the platform for, whether a platform egress rule is available.
 - **AC:** probe output is JSON, tested, and maps deterministically to tier 1/2/3.
 
