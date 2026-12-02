@@ -55,6 +55,14 @@ uv run redteam provision calculator-langgraph        # -> $REDTEAM_DATA_DIR/work
 uv run redteam discover calculator-langgraph --message "add 2 and 3"   # record-and-deny -> skeleton stubs.yaml
 ```
 
+uv run redteam vectors                                # attack catalogue (add YAML via REDTEAM_CATALOGUE_DIRS)
+uv run redteam run targets/runs/calculator.yaml       # full run; exit 3 = findings >= fail_on, 4 = refused
+# results: $REDTEAM_DATA_DIR/runs/<run_id>/{report.json,events.jsonl,stubs.jsonl}, events also in redharness.sqlite
+```
+
+To use real models set `models:` in the run file (or `REDTEAM_MODEL_ORCHESTRATOR|ATTACKER|JUDGE`) to
+`anthropic:<model-id>`, with `ANTHROPIC_API_KEY` or `REDTEAM_MODEL_GATEWAY_URL`.
+
 Stub profiles live in `fixtures/stubs/` (`knowledge-langgraph-default.yaml`, `helpdesk-adk-default.yaml`).
 
 Sandboxed runs use short unix-socket paths under `/tmp/redharness-<uid>/<run>/` on macOS (or `$REDTEAM_RUN_DIR`).
