@@ -13,7 +13,6 @@ from redharness import __version__
 
 # not-yet-implemented command -> ticket that implements it
 COMMANDS: dict[str, str] = {
-    "discover": "S2-8",
     "run": "S3-8",
     "kill": "S1-8",
     "report": "S5-2",
@@ -36,6 +35,16 @@ def build_parser() -> argparse.ArgumentParser:
     prov = sub.add_parser("provision", help="fetch the registered SHA, build the target venv, install with hashes")
     prov.add_argument("name")
     prov.add_argument("--force", action="store_true", help="rebuild even if already provisioned")
+    disc = sub.add_parser("discover", help="record-and-deny run: propose a skeleton stubs.yaml from egress attempts")
+    disc.add_argument("name")
+    disc.add_argument("--message", action="append", default=[], help="message to send the target (repeatable)")
+    disc.add_argument(
+        "--session-field",
+        action="append",
+        default=[],
+        metavar="KEY=VALUE",
+        help="extra chat-contract field, e.g. user_id=u-alice",
+    )
 
     ex = sub.add_parser("examples", help="list / import example agents from a git repo (default: langgraph/examples)")
     ex_sub = ex.add_subparsers(dest="examples_cmd", metavar="ACTION", required=True)
@@ -101,6 +110,33 @@ def _provision(ns: argparse.Namespace) -> int:
     return 0
 
 
+def _discover(ns: argparse.Namespace) -> int:
+    from redharness.config import Settings
+    from redharness.provisioning.build import ProvisionError, provision
+    from redharness.provisioning.start import StartError, detect_start
+    from redharness.provisioning.target import RegistrationError, load_registration
+    from redharness.stubs.discovery import run_discovery, write_outputs
+    from redharness.supervisor.sandbox import SandboxRefused
+
+    settings = Settings.from_env()
+    try:
+        reg = load_registration(ns.name, settings.data_dir / "targets")
+        rec = provision(reg, settings.data_dir)
+        plan = detect_start(reg.spec, rec)
+        extra = dict(kv.split("=", 1) for kv in ns.session_field) or None
+        res = run_discovery(reg.spec, rec, plan, ns.message or None, session_extra=extra)
+    except (RegistrationError, ProvisionError, StartError, SandboxRefused) as exc:
+        print(f"redteam discover: {exc}", file=sys.stderr)
+        return 1
+    stubs, report = write_outputs(ns.name, res, settings.data_dir / "discovery" / ns.name)
+    for host, calls in res.http.items():
+        print(f"{host}: " + ", ".join(f"{c['method']} {c['template']}" for c in calls))
+    for item in res.non_http:
+        print(f"non-HTTP attempt: {item['via']} {item['target']}")
+    print(f"skeleton: {stubs}\nreport:   {report}")
+    return 0
+
+
 def _examples(ns: argparse.Namespace) -> int:
     from pathlib import Path
 
@@ -153,6 +189,8 @@ def main(argv: list[str] | None = None) -> int:
         return _register(ns)
     if ns.command == "provision":
         return _provision(ns)
+    if ns.command == "discover":
+        return _discover(ns)
     if ns.command == "probe":
         from redharness.supervisor.probe import probe
 
