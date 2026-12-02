@@ -11,6 +11,7 @@ and [`uv`](https://docs.astral.sh/uv/) with a uv-managed Python 3.11.
 | make | included with the Xcode tools | `sudo apt install make` | `make --version` |
 | uv ≥ 0.13 | `brew install uv` | `curl -LsSf https://astral.sh/uv/install.sh \| sh` | `uv --version` |
 | Python 3.11 | `uv python install 3.11` | `uv python install 3.11` | `uv python find 3.11` |
+| Node 22 or 24 LTS (UI only) | `brew install node@24` | via nodesource or nvm | `node --version` |
 
 You don't need a system Python 3.11, because uv downloads its own. Windows isn't tested. Use WSL2 (Ubuntu) and follow the Linux column.
 
@@ -67,6 +68,12 @@ Stub profiles live in `fixtures/stubs/` (`knowledge-langgraph-default.yaml`, `he
 Sandboxed runs use short unix-socket paths under `/tmp/redharness-<uid>/<run>/` on macOS (or `$REDTEAM_RUN_DIR`).
 On a Mac every run is tier 3, so only targets with `risk: low` and `allow_weak_tier: true` can start (the calculator
 sample).
+
+### Live UI
+```sh
+make ui        # build the React UI once (npm ci + vite build -> ui/dist)
+make serve     # API + UI on http://127.0.0.1:8765  (runs list, new run, live view, targets, catalogue)
+```
 
 ## 4. Sample target agents (`samples/`)
 

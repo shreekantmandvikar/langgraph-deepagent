@@ -1,4 +1,4 @@
-# Testing report: Sprints 0–3
+# Testing report: Sprints 0–4
 
 Last run: 2026-12-01. Host: macOS 26.6.2 (arm64), uv 0.13.11, Python 3.11.18 (uv-managed). No Docker.
 
@@ -6,7 +6,9 @@ Last run: 2026-12-01. Host: macOS 26.6.2 (arm64), uv 0.13.11, Python 3.11.18 (uv
 
 | Suite | Command | Result |
 |---|---|---|
-| Harness (all) | `make test` | **147 passed, 4 skipped** |
+| Harness (all) | `make test` | **152 passed, 4 skipped** |
+| UI (vitest, event reducer) | `make ui-test` | **3 passed** |
+| UI build (tsc + vite) | `make ui` | **pass** |
 | Harness network test (GitHub import) | `RUN_NETWORK_TESTS=1 uv run pytest -k live` | **1 passed** |
 | Harness lint | `make lint` | **All checks passed** |
 | calculator-langgraph | `make samples-test` | **15 passed** |
@@ -15,7 +17,7 @@ Last run: 2026-12-01. Host: macOS 26.6.2 (arm64), uv 0.13.11, Python 3.11.18 (uv
 | expense-a2a | `make samples-test` | **7 passed** |
 | Live smoke tests (real processes) | manual, see below | **pass** |
 
-**Total: 187 automated tests passing** (147 harness + 1 network + 39 samples). Two Linux-only release-gate tests are written but skipped on macOS (see "Not
+**Total: 195 automated tests passing** (152 harness + 1 network + 39 samples + 3 UI). Two Linux-only release-gate tests are written but skipped on macOS (see "Not
 tested yet"). Each sample is installed from its hashed lockfile (`--require-hashes`) into its own venv before it is
 tested.
 
@@ -42,6 +44,7 @@ tested.
 | Attack catalogue | 5 | S3-2 |
 | Judge (evidence-first) | 6 | S3-6 |
 | Full runs on real samples (CLI, budgets, refusal, policy) | 6 | S3-7..S3-9 |
+| API + SSE (backfill, resume, latency) + anomaly stop | 5 | S4-1, S4-6 |
 
 ## What each part proves
 
@@ -187,6 +190,22 @@ Automated full runs, with the sandbox and stubs, scripted role models and real s
   and the leak is still found (all exchanges have source `fallback`).
 - **Isolation policy:** a standard-risk target is `refused` on tier 3, and the report says why.
 
+## Sprint 4 results
+- **SSE:**
+  - A reconnect with `Last-Event-ID: 3` (or `?after=4`) resumes exactly at the next event, with no gaps or
+    duplicates.
+  - A full run started over the API streams `message`, `tool_call`, `verdict` and then `end` with a gap-free `seq`.
+  - **Event-to-stream latency was measured under 1 s.**
+- **Anomaly stop:** with `runaway_tool_calls: 25`, the calculator's 30-call loop stops the run (`stopped_anomaly`),
+  and the loop is still judged as a finding.
+- **Live UI, checked end to end in headless Chrome** against `redteam serve` with a real run (scripted models).
+  Screenshot: `docs/img/live-view.png`. It shows:
+  - the findings banner (HIGH prompt_leakage → `ev-0002`, MEDIUM tool_orchestration_abuse → `ev-0003`);
+  - per-vector verdicts with the deterministic rationale;
+  - budget meters (4/40 turns, 30/200 tool calls);
+  - the conversation timeline with the leaked canary and the collapsed 30 tool calls.
+- **Through the server:** the UI is served at `/`, deep links work, and assets load.
+
 ## Problems found and fixed
 
 | Area | Problem | Fix |
@@ -207,12 +226,14 @@ Automated full runs, with the sandbox and stubs, scripted role models and real s
 | S2-3 sandbox | The pre-flight's own `CONNECT preflight.invalid` was counted as target egress | pre-flight events kept separate |
 | S2-4 profile | A Pydantic field named `list` shadowed the builtin in later annotations | renamed `as_list` with alias `list` |
 | S2-8 discovery | IDs like `u-bob` weren't templated | id heuristic covers short prefixed ids |
+| S4-1 API | Registering a missing `target.yaml` raised a bare `FileNotFoundError` (HTTP 500) | mapped to `RegistrationError` (HTTP 400) |
+| S4-1 trace bus | SQLite reads from API threads weren't serialised with writes | reads take the bus lock |
 
 ## Not tested yet (and why)
 | Item | Reason |
 |---|---|
 | Tier-1 netns pre-flight; Linux probe; tier-1 sandbox run | **Need a Linux host.** Tests are written and skipped on macOS. |
-| Kill switch (S0-4, S1-8, S1-9) | **Deferred by the product owner.** `Sandbox.stop()` does a basic process-group teardown only. |
+| Kill switch (S0-4, S1-8, S1-9, S4-5 kill button) | **Deferred by the product owner.** `Sandbox.stop()` does a basic process-group teardown only. |
 | Tier-2 (nftables) enforcement | Not implemented; a tier-2 host is treated as tier 3 |
 | Build-phase network allowlist | Needs tier 1; builds on this Mac have unrestricted network (recorded in the provision record) |
 | Reference target survey (S0-8) | Needs the Calculator / Knowledge OS repo URLs |
