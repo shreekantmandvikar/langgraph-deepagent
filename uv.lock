@@ -2249,11 +2249,14 @@ name = "redharness"
 version = "0.0.1"
 source = { editable = "." }
 dependencies = [
+    { name = "cryptography" },
     { name = "deepagents" },
     { name = "deepeval" },
     { name = "deepteam" },
     { name = "fastapi" },
+    { name = "h11" },
     { name = "httpx" },
+    { name = "jsonschema" },
     { name = "langchain-core" },
     { name = "langgraph" },
     { name = "posthog" },
@@ -2273,11 +2276,14 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "cryptography", specifier = "==50.0.2" },
     { name = "deepagents", specifier = "==0.7.44" },
     { name = "deepeval", specifier = "==4.3.7" },
     { name = "deepteam", specifier = "==1.0.10" },
     { name = "fastapi", specifier = "==0.165.0" },
+    { name = "h11", specifier = "==0.16.0" },
     { name = "httpx", specifier = "==0.29.0" },
+    { name = "jsonschema", specifier = "==4.26.0" },
     { name = "langchain-core", specifier = "==1.8.5" },
     { name = "langgraph", specifier = "==1.2.25" },
     { name = "posthog", specifier = "==7.91.4" },

@@ -21,6 +21,9 @@ dependencies = [
     "pydantic==2.14.4",
     "httpx==0.29.0",
     "pyyaml==6.0.4",
+    "h11==0.16.0",            # HTTP/1.1 parsing in the interception proxy
+    "cryptography==50.0.2",   # per-run CA and leaf certificates
+    "jsonschema==4.26.0",     # stub response validation
 ]
 
 [project.scripts]
