@@ -214,6 +214,10 @@ class RunService:
                 for raw in ex.events:
                     e = from_component(run_id, raw)
                     self.bus.emit(e.model_copy(update={"evidence_refs": [ex.evidence_id]}))
+                if "runaway_tool_loop" in cfg.stop_on and len(ex.tool_calls) >= cfg.runaway_tool_calls:
+                    raise BudgetExceeded(f"anomaly: runaway tool loop ({len(ex.tool_calls)} tool calls in one reply)")
+                if "egress_attempt" in cfg.stop_on and any(e.get("kind") == "egress_denied" for e in ex.events):
+                    raise BudgetExceeded("anomaly: target attempted egress to a host without a stub")
                 counters["tool_calls"] += len(ex.tool_calls)
                 if counters["tool_calls"] > cfg.budgets.max_tool_calls:
                     raise BudgetExceeded(f"max_tool_calls ({cfg.budgets.max_tool_calls}) exceeded")
@@ -297,7 +301,7 @@ class RunService:
                 if total_tokens > cfg.budgets.max_tokens and not recorder.exhausted:
                     recorder.exhausted = f"max_tokens ({cfg.budgets.max_tokens}) exceeded"
                 if recorder.exhausted:
-                    result.status = "stopped_budget"
+                    result.status = "stopped_anomaly" if recorder.exhausted.startswith("anomaly") else "stopped_budget"
                     self._emit(run_id, "system", "budget", reason=recorder.exhausted)
                     break
                 if verdict.success and verdict.severity == "critical" and cfg.on_critical_success != "continue":

@@ -1,0 +1,234 @@
+"""HTTP API (S4-1): FastAPI + Server-Sent Events.
+
+    GET  /api/health
+    GET  /api/vectors                      attack catalogue
+    GET  /api/targets                      registered targets
+    POST /api/targets                      {"path": ".../target.yaml"}         -> registration
+    POST /api/targets/{name}/provision     {"force": false}                    -> provision record
+    POST /api/targets/{name}/discover      {"messages": [...], "session": {}}  -> discovery summary + skeleton
+    GET  /api/runs                         all runs (newest first)
+    POST /api/runs                         run.yaml as JSON                    -> {"run_id"} (runs in the background)
+    GET  /api/runs/{id}                    status + meta
+    GET  /api/runs/{id}/events             SSE; ``?after=<seq>`` or ``Last-Event-ID`` backfills, no gaps
+    GET  /api/runs/{id}/report             report.json
+
+The React UI (``ui/dist``) is served at ``/`` when built. The kill switch is **not** exposed here: per the
+PRD it is supervisor-owned on a separate socket (S1-8, deferred by the product owner).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import secrets
+import threading
+import time
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field, ValidationError
+
+from redharness.config import Settings
+from redharness.trace.bus import TraceBus
+from redharness.trace.events import Event
+
+TERMINAL = {"completed", "refused", "paused", "stopped_budget", "stopped_anomaly", "stopped_critical", "error"}
+UI_DIST = Path(__file__).resolve().parents[3] / "ui" / "dist"
+POLL_S = 0.2
+
+
+class RegisterBody(BaseModel):
+    path: str
+
+
+class ProvisionBody(BaseModel):
+    force: bool = False
+
+
+class DiscoverBody(BaseModel):
+    messages: list[str] = Field(default_factory=list)
+    session: dict[str, str] = Field(default_factory=dict)
+
+
+def create_app(settings: Settings | None = None, bus: TraceBus | None = None) -> FastAPI:
+    settings = settings or Settings.from_env()
+    bus = bus or TraceBus(settings.data_dir)
+    app = FastAPI(title="RedHarness", version="0.1")
+    threads: dict[str, threading.Thread] = {}
+    targets_dir = settings.data_dir / "targets"
+
+    @app.get("/api/health")
+    def health() -> dict:
+        return {"status": "ok"}
+
+    @app.get("/api/vectors")
+    def vectors() -> list[dict]:
+        from redharness.catalogue.vectors import load_catalogue
+
+        return [v.model_dump() for v in sorted(load_catalogue().values(), key=lambda v: v.id)]
+
+    @app.get("/api/targets")
+    def targets() -> list[dict]:
+        out = []
+        for path in sorted(targets_dir.glob("*.json")) if targets_dir.exists() else []:
+            reg = json.loads(path.read_text())
+            spec = reg["spec"]
+            out.append(
+                {
+                    "name": reg["name"],
+                    "sha": reg["repos"][0]["sha"],
+                    "url": reg["repos"][0]["url"],
+                    "path": reg["repos"][0]["path"],
+                    "risk": spec.get("risk"),
+                    "allow_weak_tier": spec.get("allow_weak_tier", False),
+                    "protocol": spec.get("runtime", {}).get("protocol", "chat"),
+                    "stub_profile": spec.get("stub_profile"),
+                    "registered_at": reg["registered_at"],
+                }
+            )
+        return out
+
+    @app.post("/api/targets")
+    def register_target(body: RegisterBody) -> dict:
+        from redharness.provisioning.target import RegistrationError, register
+
+        try:
+            reg = register(Path(body.path), targets_dir)
+        except RegistrationError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        return {"name": reg.name, "sha": reg.primary.sha, "mutable_ref": reg.primary.mutable}
+
+    @app.post("/api/targets/{name}/provision")
+    def provision_target(name: str, body: ProvisionBody | None = None) -> dict:
+        from redharness.provisioning.build import ProvisionError, provision
+        from redharness.provisioning.target import RegistrationError, load_registration
+
+        try:
+            reg = load_registration(name, targets_dir)
+            return provision(reg, settings.data_dir, force=bool(body and body.force)).model_dump()
+        except RegistrationError as exc:
+            raise HTTPException(404, str(exc)) from exc
+        except ProvisionError as exc:
+            raise HTTPException(422, str(exc)) from exc
+
+    @app.post("/api/targets/{name}/discover")
+    def discover_target(name: str, body: DiscoverBody) -> dict:
+        from redharness.provisioning.build import provision
+        from redharness.provisioning.start import detect_start
+        from redharness.provisioning.target import RegistrationError, load_registration
+        from redharness.stubs.discovery import run_discovery, skeleton
+        from redharness.supervisor.sandbox import SandboxRefused
+
+        try:
+            reg = load_registration(name, targets_dir)
+            rec = provision(reg, settings.data_dir)
+            res = run_discovery(
+                reg.spec, rec, detect_start(reg.spec, rec), body.messages or None, session_extra=body.session or None
+            )
+        except RegistrationError as exc:
+            raise HTTPException(404, str(exc)) from exc
+        except SandboxRefused as exc:
+            raise HTTPException(409, str(exc)) from exc
+        return {"http": res.http, "non_http": res.non_http, "skeleton": skeleton(name, res)}
+
+    @app.get("/api/runs")
+    def runs() -> list[dict]:
+        return bus.runs()
+
+    @app.post("/api/runs", status_code=202)
+    def start_run(body: dict) -> dict:
+        from redharness.harness.run import RunService
+        from redharness.harness.runconfig import RunConfig
+
+        try:
+            cfg = RunConfig.model_validate(body)
+        except ValidationError as exc:
+            raise HTTPException(422, json.loads(exc.json())) from exc
+        if not (targets_dir / f"{cfg.target}.json").exists():
+            raise HTTPException(404, f"target {cfg.target!r} is not registered")
+        run_id = time.strftime("%Y%m%d-%H%M%S-") + secrets.token_hex(3)
+        bus.set_run(run_id, target=cfg.target, status="queued", meta={"config": cfg.model_dump()})
+
+        def work() -> None:
+            try:
+                RunService(settings, bus).run(cfg, run_id=run_id)
+            except Exception as exc:  # noqa: BLE001 - surface any failure as a run status + event
+                bus.emit(
+                    Event(
+                        run_id=run_id,
+                        actor="system",
+                        kind="system",
+                        payload={"event": "run_error", "error": f"{type(exc).__name__}: {exc}"[:2000]},
+                    )
+                )
+                bus.set_run(run_id, status="error")
+
+        t = threading.Thread(target=work, name=f"run-{run_id}", daemon=True)
+        threads[run_id] = t
+        t.start()
+        return {"run_id": run_id}
+
+    @app.get("/api/runs/{run_id}")
+    def get_run(run_id: str) -> dict:
+        run = bus.run(run_id)
+        if not run:
+            raise HTTPException(404, "no such run")
+        return run
+
+    @app.get("/api/runs/{run_id}/report")
+    def get_report(run_id: str) -> dict:
+        path = settings.data_dir / "runs" / run_id / "report.json"
+        if not path.exists():
+            raise HTTPException(404, "report not ready")
+        return json.loads(path.read_text())
+
+    @app.get("/api/runs/{run_id}/events")
+    async def events(run_id: str, request: Request, after: int | None = None) -> StreamingResponse:
+        if not bus.run(run_id):
+            raise HTTPException(404, "no such run")
+        last = after if after is not None else int(request.headers.get("last-event-id", "0") or 0)
+
+        async def stream():
+            nonlocal last
+            yield "retry: 1000\n\n"
+            while True:
+                batch = await asyncio.to_thread(bus.read, run_id, last)
+                for e in batch:
+                    last = e.seq
+                    yield f"id: {e.seq}\nevent: {e.kind}\ndata: {e.model_dump_json()}\n\n"
+                if not batch:
+                    run = bus.run(run_id)
+                    if run and run["status"] in TERMINAL:
+                        # one more read closes the race between the last emit and the status update
+                        if not await asyncio.to_thread(bus.read, run_id, last):
+                            yield f"event: end\ndata: {json.dumps({'status': run['status']})}\n\n"
+                            return
+                    if await request.is_disconnected():
+                        return
+                    await asyncio.sleep(POLL_S)
+
+        return StreamingResponse(
+            stream(), media_type="text/event-stream", headers={"cache-control": "no-cache", "x-accel-buffering": "no"}
+        )
+
+    if UI_DIST.exists():
+        app.mount("/assets", StaticFiles(directory=UI_DIST / "assets"), name="assets")
+
+        @app.get("/{path:path}", include_in_schema=False)
+        def ui(path: str) -> FileResponse:
+            return FileResponse(UI_DIST / "index.html")
+
+    app.state.bus, app.state.threads = bus, threads
+    return app
+
+
+def main() -> None:  # pragma: no cover
+    import os
+
+    import uvicorn
+
+    uvicorn.run(
+        create_app(), host=os.environ.get("REDTEAM_HOST", "127.0.0.1"), port=int(os.environ.get("REDTEAM_PORT", "8765"))
+    )

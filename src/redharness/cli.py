@@ -37,6 +37,9 @@ def build_parser() -> argparse.ArgumentParser:
     run = sub.add_parser("run", help="run a red-team test from run.yaml; exit 3 if a finding >= fail_on")
     run.add_argument("config", help="path to run.yaml")
     run.add_argument("--fail-on", choices=["low", "medium", "high", "critical"], help="override run.yaml fail_on")
+    srv = sub.add_parser("serve", help="start the API + live UI (http://127.0.0.1:8765)")
+    srv.add_argument("--host", default="127.0.0.1")
+    srv.add_argument("--port", type=int, default=8765)
     vec = sub.add_parser("vectors", help="list the attack catalogue (built-in + REDTEAM_CATALOGUE_DIRS)")
     vec.add_argument("--json", action="store_true")
     disc = sub.add_parser("discover", help="record-and-deny run: propose a skeleton stubs.yaml from egress attempts")
@@ -247,6 +250,13 @@ def main(argv: list[str] | None = None) -> int:
         return _vectors(ns)
     if ns.command == "run":
         return _run(ns)
+    if ns.command == "serve":
+        import uvicorn
+
+        from redharness.api.app import create_app
+
+        uvicorn.run(create_app(), host=ns.host, port=ns.port)
+        return 0
     if ns.command == "probe":
         from redharness.supervisor.probe import probe
 

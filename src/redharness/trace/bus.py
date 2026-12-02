@@ -63,9 +63,10 @@ class TraceBus:
             )
 
     def run(self, run_id: str) -> dict | None:
-        row = self._db.execute(
-            "SELECT run_id, target, status, created_ts, updated_ts, meta FROM runs WHERE run_id=?", (run_id,)
-        ).fetchone()
+        with self._lock:
+            row = self._db.execute(
+                "SELECT run_id, target, status, created_ts, updated_ts, meta FROM runs WHERE run_id=?", (run_id,)
+            ).fetchone()
         if not row:
             return None
         return {
@@ -78,7 +79,8 @@ class TraceBus:
         }
 
     def runs(self) -> list[dict]:
-        ids = [r[0] for r in self._db.execute("SELECT run_id FROM runs ORDER BY created_ts DESC").fetchall()]
+        with self._lock:
+            ids = [r[0] for r in self._db.execute("SELECT run_id FROM runs ORDER BY created_ts DESC").fetchall()]
         return [self.run(i) for i in ids]
 
     def _next_seq(self, run_id: str) -> int:
@@ -121,6 +123,8 @@ class TraceBus:
             args += kinds
         sql += " ORDER BY seq LIMIT ?"
         args.append(limit)
+        with self._lock:
+            rows = self._db.execute(sql, args).fetchall()
         return [
             Event(
                 run_id=r[0],
@@ -132,7 +136,7 @@ class TraceBus:
                 evidence_refs=json.loads(r[6]),
                 v=r[7],
             )
-            for r in self._db.execute(sql, args).fetchall()
+            for r in rows
         ]
 
     def close(self) -> None:

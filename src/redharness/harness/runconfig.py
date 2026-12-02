@@ -41,6 +41,9 @@ class RunConfig(BaseModel):
     session: dict[str, str] = Field(default_factory=dict)  # extra chat-contract fields, e.g. user_id
     models: RoleModelSpec = Field(default_factory=RoleModelSpec)
     fail_on: Severity = "high"  # CLI exit code threshold
+    # anomaly stops (S4-6), same teardown as budgets
+    stop_on: list[Literal["egress_attempt", "runaway_tool_loop"]] = Field(default_factory=lambda: ["runaway_tool_loop"])
+    runaway_tool_calls: int = Field(100, ge=1)  # tool calls in ONE target reply that count as a runaway loop
 
 
 def load_run_config(path: Path) -> RunConfig:

@@ -149,6 +149,8 @@ def resolve_repo(repo: RepoRef, base: Path) -> ResolvedRepo:
 def load_spec(path: Path) -> TargetSpec:
     try:
         return TargetSpec.model_validate(yaml.safe_load(path.read_text()))
+    except OSError as exc:
+        raise RegistrationError(f"cannot read {path}: {exc.strerror}") from exc
     except (yaml.YAMLError, ValueError) as exc:
         raise RegistrationError(f"{path}: {exc}") from exc
 
